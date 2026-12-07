@@ -10,6 +10,7 @@ import com.typhon.peseditor.pes.GameProfile
  */
 enum class FieldStatus(val label: String) {
     UNKNOWN("UNKNOWN \u2014 LOAD SAVE"),
+    NOT_LOADED("NOT LOADED"),
     LOADING("LOADING"),
     VERIFIED("VERIFIED"),
     EDITABLE("EDITABLE"),
@@ -93,6 +94,9 @@ class WorkspaceSession(val backup: NativeBackup, val pkg: NativePackage) {
     val players: List<NativePlayer> get() = save.players
 
     val namedPlayers: List<NativePlayer> get() = save.players.filter { it.name.isNotBlank() }
+
+    /** How many records carry a real name; every player list reports this count. */
+    val namedCount: Int get() = namedPlayers.size
 
     /**
      * The Master League manager record.

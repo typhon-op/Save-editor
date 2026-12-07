@@ -6,11 +6,42 @@ libraries.
 
 ```
 Package        com.typhon.peseditor
-Version        1.3.0 (versionCode 5)
+Version        1.4.0 (versionCode 6)
 Min Android    7.0 / API 24
 Target         API 34
 Architecture   Universal, no NDK, no lib/ directory in the APK
 ```
+
+## 1.4.0 — two separate career editors
+
+Master League and Become a Legend are now two independent workspaces inside one app. Each has
+its own package, its own decoded tables, its own edits, its own undo stack and its own
+selection; nothing is shared or filtered out of a mixed table.
+
+| Workspace | Shows |
+| --- | --- |
+| Master League | Club information, manager name, per-game finances and Followers, team database, Master League player database, and the selected player's identity, position, attributes, skills and playing styles |
+| Become a Legend | Created player, personal attributes, characteristics, BAL training and the BAL edit/export panel |
+
+Navigation is now hierarchical: **Home · Career Editor (Master League, Become a Legend) ·
+Save Manager · Comparison · Export / Validation**, plus Settings and About. Each item opens its
+own page, and long lists inside a page are grouped into collapsible cards instead of one long
+page.
+
+Behaviour that is enforced, not just arranged:
+
+- Four slots exist: PES 2017 ML, PES 2017 BAL, PES 2018 ML, PES 2018 BAL. Importing a backup
+  registers its packages in their own slots and drops a rotated `.bak` copy.
+- Importing a Master League package while the Become a Legend page is open reports
+  “Master League package detected. Import a Become a Legend save to populate this section.” and
+  never fills BAL from ML records.
+- A search narrows the rows returned only: the header keeps reporting the real database total
+  (`0 of 535` when nothing matches, not `0 players`).
+- Switching pages persists each mode's selection, search and sort and restores them on return.
+- Export and validation act on the active workspace only; the other mode's bytes are never
+  rewritten.
+
+`CareerSeparationTest` (5 tests) verifies all of that against the real backups.
 
 ## 1.3.0 — what changed
 
@@ -72,12 +103,15 @@ the first edit.
 
 ## Tests
 
-`./gradlew :app:testDebugUnitTest` — **69 tests, 0 failures, 0 skipped**:
+`./gradlew :app:testDebugUnitTest` — **74 tests, 0 failures, 0 skipped**:
 
 - `RealSaveEditorTest` (17) — the two real backups: 498/503 teams, 651/601 player records,
   known real names, the player table base, the manager pair, a player/team/manager edit that
   survives export + re-import, a byte check proving nothing outside the edited fields changed,
   undo, no-op identity, and the finance split.
+- `CareerSeparationTest` (5) — four independent slots, ML edits never reaching BAL, both games
+  coexisting, search totals preserved, and an export of one mode leaving the other package
+  byte-identical.
 - `RealBackupFixtureTest` (4), `CareerFixtureTest` (3) — the same archives at the career layer.
 - `NativeImportTest` (14), `CareerEditingTest` (11), `CareerFollowersTest` (3),
   `SavePipelineTest` (9), `SessionRoundTripTest` (3), `PesLayoutTest` (5) — format, router,

@@ -32,6 +32,10 @@ import com.typhon.peseditor.save.SaveEntry
 import com.typhon.peseditor.save.SaveException
 import com.typhon.peseditor.save.SaveImporter
 import com.typhon.peseditor.save.SaveStore
+import com.typhon.peseditor.save.CareerSlot
+import com.typhon.peseditor.save.CareerSlotId
+import com.typhon.peseditor.save.CareerWorkspaces
+import com.typhon.peseditor.save.PlayerSort
 import com.typhon.peseditor.save.WorkspaceSession
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -40,16 +44,19 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 enum class Screen(val label: String, val glyph: String) {
-    EDITOR("Editor tables", "ED"),
     HOME("Home", "H"),
-    CAREER("Career data", "CR"),
     MASTER_LEAGUE("Master League", "ML"),
     LEGEND("Become a Legend", "BAL"),
-    PLAYER_DB("Player Database", "DB"),
     SAVE_MANAGER("Save Manager", "SV"),
     COMPARE("Comparison", "CMP"),
+    EXPORT("Export / Validation", "EX"),
     SETTINGS("Settings", "SET"),
-    ABOUT("About", "i")
+    ABOUT("About", "i"),
+
+    /** Legacy Xbox 360 (non native-port) screens: routable but hidden from the rail. */
+    PLAYER_DB("Player Database", "DB"),
+    CAREER("Career data", "CR"),
+    EDITOR("Editing tables", "ED")
 }
 
 enum class SortOrder(val label: String) {
@@ -60,7 +67,7 @@ class EditorState(
     val store: SaveStore,
     private val scope: CoroutineScope
 ) {
-    var screen by mutableStateOf(Screen.EDITOR)
+    var screen by mutableStateOf(Screen.MASTER_LEAGUE)
     var accent by mutableStateOf(Accent.CYAN)
 
     /** The permanent editing workspace; every table in it exists before a save is loaded. */
@@ -68,6 +75,95 @@ class EditorState(
     var wsRevision by mutableStateOf(0)
     var selectedPlayerIndex by mutableStateOf(-1)
     var selectedTeamIndex by mutableStateOf(-1)
+
+    // ------------------------------------------------------- career workspaces
+    //
+    // Four independent slots: PES 2017/2018 x Master League/Become a Legend. A package always
+    // lands in its own slot and the career pages swap the whole data set instead of filtering
+    // one mixed table, so Master League never sees Become a Legend records and vice versa.
+
+    private val workspaces = CareerWorkspaces()
+    var activeSlot by mutableStateOf<CareerSlot?>(null)
+    var careerGame by mutableStateOf<GameProfile?>(null)
+    var mlPlayerQuery by mutableStateOf("")
+    var mlTeamQuery by mutableStateOf("")
+    var mlSort by mutableStateOf(PlayerSort.RECORD)
+
+    val slotML: CareerSlot?
+        get() = workspaces.slot(CareerSlotId.forGame(careerGame, CareerMode.MASTER_LEAGUE))
+
+    val slotBAL: CareerSlot?
+        get() = workspaces.slot(CareerSlotId.forGame(careerGame, CareerMode.BECOME_A_LEGEND))
+
+    val loadedSlots: List<CareerSlot> get() = workspaces.contents
+
+    fun slotFor(id: CareerSlotId?): CareerSlot? = workspaces.slot(id)
+
+    /** Switches the career page's game without touching the other slot's data. */
+    fun selectGame(game: GameProfile) {
+        careerGame = game
+        val mode = if (screen == Screen.LEGEND) CareerMode.BECOME_A_LEGEND else CareerMode.MASTER_LEAGUE
+        activateCareer(CareerSlotId.forGame(game, mode))
+    }
+
+    /** Opens one career mode and restores exactly that mode's own data and selection. */
+    fun openCareer(target: Screen) {
+        screen = target
+        val mode = if (target == Screen.LEGEND) CareerMode.BECOME_A_LEGEND else CareerMode.MASTER_LEAGUE
+        activateCareer(CareerSlotId.forGame(careerGame, mode))
+    }
+
+    private fun saveActiveSlotState() {
+        val slot = activeSlot ?: return
+        slot.selectedPlayer = selectedPlayerIndex
+        slot.selectedTeam = selectedTeamIndex
+        slot.playerQuery = mlPlayerQuery
+        slot.teamQuery = mlTeamQuery
+        slot.sort = mlSort
+        slot.careerEditor = careerEditor
+        slot.careerProfile = careerProfile
+        slot.careerMeta = careerMeta
+        slot.exportVerification = nativeVerification
+        slot.careerVerification = careerVerification
+    }
+
+    /** Binds the shared fields to one slot. No data is copied between slots. */
+    fun activateCareer(id: CareerSlotId?) {
+        if (workspaces.active != null && workspaces.active != id) saveActiveSlotState()
+        val slot = workspaces.activate(id)
+        activeSlot = slot
+        workspace = slot?.workspace
+        nativeSession = slot?.edits
+        nativePackage = slot?.pkg
+        careerEditor = slot?.careerEditor
+        careerProfile = slot?.careerProfile
+        careerMeta = slot?.careerMeta
+        nativeVerification = slot?.exportVerification
+        careerVerification = slot?.careerVerification
+        selectedPlayerIndex = slot?.selectedPlayer ?: -1
+        selectedTeamIndex = slot?.selectedTeam ?: -1
+        mlPlayerQuery = slot?.playerQuery ?: ""
+        mlTeamQuery = slot?.teamQuery ?: ""
+        mlSort = slot?.sort ?: PlayerSort.RECORD
+        slot?.let { nativeSourceName = it.sourceName }
+        id?.let { careerGame = it.game }
+        wsRevision++
+    }
+
+    fun updatePlayerQuery(value: String) {
+        mlPlayerQuery = value
+        activeSlot?.playerQuery = value
+    }
+
+    fun updateTeamQuery(value: String) {
+        mlTeamQuery = value
+        activeSlot?.teamQuery = value
+    }
+
+    fun updateSort(value: PlayerSort) {
+        mlSort = value
+        activeSlot?.sort = value
+    }
     var session by mutableStateOf<EditSession?>(null)
     var native by mutableStateOf<NativeBackup?>(null)
     var nativePackage by mutableStateOf<NativePackage?>(null)
@@ -173,23 +269,28 @@ class EditorState(
                     nativeSourceName = file.name
                     nativeOriginal = bytes
                     diagnostics = outcome.backup.diagnostics
-                    val pkg = outcome.backup.primary()
-                    nativePackage = pkg
-                    nativeSession = NativeEditSession(outcome.backup, pkg)
-                    nativeVerification = null
-                    workspace = WorkspaceSession(outcome.backup, pkg)
-                    selectedPlayerIndex = -1
-                    selectedTeamIndex = -1
-                    wsRevision++
-                    attachCareer(pkg)
+                    // Every career package lands in its own slot: the Master League package can
+                    // fill only the Master League workspace, the BAL package only the BAL one.
+                    workspaces.clear()
+                    activeSlot = null
+                    val loaded = workspaces.load(outcome.backup)
+                    loaded.forEach { attachCareer(it) }
+                    val primary = outcome.backup.primary()
+                    val primaryId = CareerSlotId.of(primary.game, CareerMode.forSaveType(primary.saveType))
+                    primaryId?.let { careerGame = it.game }
+                    activateCareer(primaryId)
+                    screen = when (primaryId?.mode) {
+                        CareerMode.MASTER_LEAGUE -> Screen.MASTER_LEAGUE
+                        CareerMode.BECOME_A_LEGEND -> Screen.LEGEND
+                        else -> Screen.EXPORT
+                    }
                     refreshLists()
                     store.log(
-                        "Imported ${file.name}: ${pkg.save.header.gameLabel} ${pkg.saveType.label} " +
-                            "(${pkg.save.teams.size} teams, ${pkg.save.players.size} players)"
+                        "Imported ${file.name}: " + loaded.joinToString { "${it.label} " +
+                            "(${it.workspace.teams.size} teams, ${it.workspace.players.size} players)" }
                     )
-                    banner = "${pkg.save.header.gameLabel} backup · ${pkg.saveType.label} · " +
-                        "${pkg.save.teams.size} teams · ${pkg.save.players.size} players"
-                    screen = Screen.EDITOR
+                    banner = "${primary.save.header.gameLabel} backup · " +
+                        "${loaded.size} career workspace(s) loaded"
                 }
                 is ImportOutcome.Xbox -> {
                     busy = "Indexing 21,000 player records"
@@ -224,16 +325,14 @@ class EditorState(
 
     /** Switches the editor to another package inside the imported backup. */
     fun selectNativePackage(pkg: NativePackage) {
-        val backup = native ?: return
-        nativePackage = pkg
-        nativeSession = NativeEditSession(backup, pkg)
-        nativeVerification = null
-        workspace = WorkspaceSession(backup, pkg)
-        selectedPlayerIndex = -1
-        selectedTeamIndex = -1
-        wsRevision++
-        attachCareer(pkg)
-        screen = Screen.EDITOR
+        val id = CareerSlotId.of(pkg.game, CareerMode.forSaveType(pkg.saveType))
+        if (id == null || !workspaces.has(id)) {
+            banner = "${pkg.label()} is not a career package"
+            return
+        }
+        careerGame = id.game
+        activateCareer(id)
+        screen = if (id.mode == CareerMode.MASTER_LEAGUE) Screen.MASTER_LEAGUE else Screen.LEGEND
         banner = "Opened ${pkg.label()}"
     }
 
@@ -373,6 +472,10 @@ class EditorState(
             val careerCheck = career?.verify(payload)
             nativeVerification = check
             careerVerification = careerCheck
+            activeSlot?.let {
+                it.exportVerification = check
+                it.careerVerification = careerCheck
+            }
             if (!check.ok || (careerCheck != null && !careerCheck.ok)) {
                 val issues = check.issues + (careerCheck?.issues ?: emptyList())
                 lastError = "Export verification failed: " + issues.joinToString("; ")
@@ -404,16 +507,17 @@ class EditorState(
     // ---------------------------------------------------------------- career editing
 
     /** Loads the career profile and binds it to the selected package's payload. */
-    private fun attachCareer(pkg: NativePackage) {
+    private fun attachCareer(slot: CareerSlot) {
+        val pkg = slot.pkg
         val meta = CareerMetadata.parse(pkg.infBytes)
-        careerMeta = meta
-        careerVerification = null
+        slot.careerMeta = meta
+        slot.careerVerification = null
         careerProposalsReset()
         val mode = CareerMode.forSaveType(pkg.saveType)
         val game = pkg.game
         if (mode == null || game == null) {
-            careerProfile = null
-            careerEditor = null
+            slot.careerProfile = null
+            slot.careerEditor = null
             return
         }
         var profile = store.careerProfiles.load(game, mode)
@@ -425,8 +529,13 @@ class EditorState(
                 profile.source, profile.calibratedAt
             )
         }
-        careerProfile = profile
-        careerEditor = CareerEditor(pkg.bytes, profile, pkg.save)
+        slot.careerProfile = profile
+        slot.careerEditor = CareerEditor(pkg.bytes, profile, pkg.save)
+        if (activeSlot === slot) {
+            careerMeta = slot.careerMeta
+            careerProfile = slot.careerProfile
+            careerEditor = slot.careerEditor
+        }
         careerBackedUp = false
     }
 
@@ -435,8 +544,8 @@ class EditorState(
     /** Writes the untouched original once, before the first career modification. */
     fun ensureCareerBackup() {
         if (careerBackedUp) return
-        val bytes = nativeOriginal ?: nativePackage?.bytes ?: return
-        val name = nativeSourceName ?: "backup.zip"
+        val bytes = activeSlot?.originalBytes() ?: nativeOriginal ?: nativePackage?.bytes ?: return
+        val name = activeSlot?.sourceName ?: nativeSourceName ?: "backup.zip"
         careerBackedUp = true
         scope.launch {
             runCatching {
@@ -592,6 +701,11 @@ class EditorState(
         careerVerification = null
         careerBackedUp = false
         careerProposalsReset()
+        activeSlot?.let {
+            it.careerEditor = careerEditor
+            it.careerProfile = updated
+            it.exportVerification = null
+        }
         banner = "${role.label} bound at 0x%X - verified on this save pair".format(proposal.offset)
         store.log("Calibrated ${role.label} at 0x%X".format(proposal.offset))
     }
@@ -599,14 +713,17 @@ class EditorState(
     fun clearCareerProfile() {
         val profile = careerProfile ?: return
         store.careerProfiles.delete(profile.game, profile.mode)
-        val pkg = nativePackage ?: return
-        attachCareer(pkg)
+        val slot = activeSlot ?: return
+        attachCareer(slot)
+        careerMeta = slot.careerMeta
+        careerProfile = slot.careerProfile
+        careerEditor = slot.careerEditor
         banner = "Calibration cleared for ${profile.mode.label}"
     }
 
     fun makeBackup() {
-        val nativeBytes = nativeOriginal
-        val nativeName = nativeSourceName
+        val nativeBytes = activeSlot?.originalBytes() ?: nativeOriginal
+        val nativeName = activeSlot?.sourceName ?: nativeSourceName
         if (nativeBytes != null && nativeName != null) {
             scope.launch {
                 busy = "Creating backup"

@@ -67,26 +67,20 @@ fun TyphonRoot(
                         TopBar(state, state.accent.color, onImport, onExport)
                         Box(Modifier.fillMaxSize()) {
                             when (state.screen) {
-                                Screen.EDITOR -> WorkspaceScreen(state, state.accent.color, onExport)
                                 Screen.HOME -> HomeScreen(state, state.accent.color, onImport) { entry ->
                                     state.openFile(entry.file)
                                 }
-                                Screen.CAREER -> CareerScreen(state, state.accent.color, onExport)
-                                Screen.MASTER_LEAGUE -> if (state.hasCareer && state.careerProfile?.mode == CareerMode.MASTER_LEAGUE) {
-                                    CareerWorkspace(state, state.accent.color, CareerMode.MASTER_LEAGUE, onExport)
-                                } else {
-                                    MasterLeagueScreen(state, state.accent.color)
-                                }
-                                Screen.LEGEND -> if (state.hasCareer && state.careerProfile?.mode == CareerMode.BECOME_A_LEGEND) {
-                                    CareerWorkspace(state, state.accent.color, CareerMode.BECOME_A_LEGEND, onExport)
-                                } else {
-                                    LegendScreen(state, state.accent.color)
-                                }
-                                Screen.PLAYER_DB -> PlayerDatabaseScreen(state, state.accent.color)
+                                Screen.MASTER_LEAGUE -> MasterLeagueWorkspace(state, state.accent.color, onExport)
+                                Screen.LEGEND -> BecomeALegendWorkspace(state, state.accent.color, onExport)
+                                Screen.EXPORT -> ExportWorkspace(state, state.accent.color, onExport)
                                 Screen.SAVE_MANAGER -> SaveManagerScreen(state, state.accent.color, onImport, onExport)
                                 Screen.COMPARE -> CompareScreen(state, state.accent.color)
                                 Screen.SETTINGS -> SettingsScreen(state, state.accent.color) { state.refreshLists() }
                                 Screen.ABOUT -> AboutScreen(state.accent.color)
+                                // Legacy Xbox 360 flow, not shown in the rail.
+                                Screen.PLAYER_DB -> PlayerDatabaseScreen(state, state.accent.color)
+                                Screen.CAREER -> CareerScreen(state, state.accent.color, onExport)
+                                Screen.EDITOR -> MasterLeagueWorkspace(state, state.accent.color, onExport)
                             }
                         }
                     }
@@ -170,45 +164,64 @@ private fun NavRail(state: EditorState, accent: Color) {
             color = accent,
             modifier = Modifier.padding(start = 8.dp, bottom = 8.dp)
         )
-        Screen.entries.forEach { screen ->
-            val selected = state.screen == screen
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(if (selected) accent.copy(alpha = 0.13f) else Color.Transparent)
-                    .border(
-                        1.dp,
-                        if (selected) accent.copy(alpha = 0.5f) else Color.Transparent,
-                        RoundedCornerShape(9.dp)
-                    )
-                    .clickable { state.screen = screen }
-                    .padding(vertical = 7.dp, horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    Modifier
-                        .size(22.dp)
-                        .clip(RoundedCornerShape(5.dp))
-                        .background(if (selected) accent.copy(alpha = 0.2f) else Cyber.PanelHigh),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        screen.glyph,
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, fontWeight = FontWeight.Bold),
-                        color = if (selected) accent else Cyber.TextMuted
-                    )
-                }
-                Spacer(Modifier.width(7.dp))
-                Text(
-                    screen.label,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
-                    color = if (selected) Cyber.Text else Cyber.TextMuted,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+        RailItem(state, Screen.HOME, accent) { state.screen = it }
+        RailCaption("CAREER EDITOR")
+        RailItem(state, Screen.MASTER_LEAGUE, accent, indent = true) { state.openCareer(Screen.MASTER_LEAGUE) }
+        RailItem(state, Screen.LEGEND, accent, indent = true) { state.openCareer(Screen.LEGEND) }
+        Spacer(Modifier.height(8.dp))
+        RailItem(state, Screen.SAVE_MANAGER, accent) { state.screen = it }
+        RailItem(state, Screen.COMPARE, accent) { state.screen = it }
+        RailItem(state, Screen.EXPORT, accent) { state.screen = it }
+        Spacer(Modifier.height(8.dp))
+        RailItem(state, Screen.SETTINGS, accent) { state.screen = it }
+        RailItem(state, Screen.ABOUT, accent) { state.screen = it }
+    }
+}
+
+@Composable
+private fun RailItem(
+    state: EditorState,
+    screen: Screen,
+    accent: Color,
+    indent: Boolean = false,
+    onSelect: (Screen) -> Unit
+) {
+    val selected = state.screen == screen
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(9.dp))
+            .background(if (selected) accent.copy(alpha = 0.16f) else Color.Transparent)
+            .border(
+                1.dp,
+                if (selected) accent.copy(alpha = 0.55f) else Color.Transparent,
+                RoundedCornerShape(9.dp)
+            )
+            .clickable { onSelect(screen) }
+            .padding(start = if (indent) 13.dp else 8.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier
+                .size(20.dp)
+                .clip(RoundedCornerShape(5.dp))
+                .background(if (selected) accent.copy(alpha = 0.25f) else Cyber.PanelHigh),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                screen.glyph,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, fontWeight = FontWeight.Bold),
+                color = if (selected) accent else Cyber.TextMuted
+            )
         }
+        Spacer(Modifier.width(7.dp))
+        Text(
+            screen.label,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
+            color = if (selected) Cyber.Text else Cyber.TextMuted,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -253,9 +266,9 @@ private fun TopBar(state: EditorState, accent: Color, onImport: () -> Unit, onEx
             )
             Spacer(Modifier.width(12.dp))
         }
-        state.nativeSession?.let { native ->
+        state.activeSlot?.let { slot ->
             Text(
-                "${native.pkg.save.header.gameLabel} · ${native.saveType.label} · ${native.changedCount} edited",
+                "${slot.label} · ${slot.workspace.changedCount} edited",
                 style = MaterialTheme.typography.labelMedium,
                 color = accent,
                 maxLines = 1,
