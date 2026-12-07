@@ -1,57 +1,84 @@
-# TYphon Lhoucine — PES 2017/2018 Save Editor — v1.0.0
+# TYphon Lhoucine — PES 2017/2018 Save Editor — v1.1.0
 
-First public build. Android 7.0+ (API 24), landscape, offline, universal (no native code).
+Android 7.0+ (API 24), landscape, offline, universal (no native code).
 
-## Highlights
+## The bug this release fixes
 
-- **Real save engine, no placeholders.** Xbox 360 `EDIT` payloads are decrypted with the
-  PES 2017/2018 master keys, parsed at bit level and re-encrypted. A no-op export is
-  byte-identical to the import; every export is re-decrypted and re-read before it is
-  handed back.
-- **All 21 000 players.** Decoded from the 188-byte record table, verified field by field
-  against the original C decoder for both games.
-- **Master League** — browse every club, open its decoded squad, edit any squad player.
-- **Become a Legend** — search and edit your created player with the same verified fields.
-- **Player Database** — search, sort, filter, radar chart, attribute steppers, positions,
-  playing styles, 27 skills + 7 COM styles, identity and appearance.
-- **Save Manager** — import (STFS / ZIP / raw), private library, backups, restore into a
-  new slot, integrity report, ROI of changed bytes and named field changes.
-- **Xbox 360 packages** are written in place at the same size with the L1/L2/master hash
-  chain and header SHA-1 rebuilt.
-- **Dark cyber-football UI** with generated artwork, landscape gate with "TRY LANDSCAPE"
-  retry, four accent themes.
+Importing a backup ZIP made by the **Android native ports' "Back up saves"** feature
+always failed with:
+
+> No PES save found inside the archive. This file is not a readable PES 2017/2018 save.
+> The header could not be decrypted with either game key.
+
+The cause was not the keys. The ports emulate the Xbox 360 content device as a plain
+directory — `saves/<PACKAGE>/{.xcontent, data.inf, data.png, data.bin}` — so `data.bin`
+is the raw guest save file, not an encrypted console payload. The old importer walked the
+ZIP, handed each entry to the PES header decryptor and rejected every one of them.
+
+## What now happens
+
+- **Structural import.** A ZIP is detected by its own signature, entries are enumerated
+  recursively (nested folders and nested ZIPs, depth ≤ 3, 4096 entries, 512 MB cap), and
+  each candidate file is probed by structure. A ZIP is never handed to the save decryptor.
+- **Native save parser.** `data.bin` is parsed from its 80-byte header: save type
+  (`0x0A` Master League, `0x0B` Become a Legend, `0x10` system), declared size, version
+  marker (25 → PES 2017; 67/80/81 → PES 2018), then the team table (base `0x50`, stride
+  `0x520`) and the player name table (stride 632, located by record signature).
+- **Career screen.** The detected game, source (Android native port), save type, package
+  name, payload size and table details are shown, with every package in the backup listed
+  and switchable. Team names, team short names and player names are editable; attribute
+  and finance tables stay closed because they are not decoded.
+- **Rebuild + verify.** Export rewrites only the edited name fields, rebuilds the ZIP with
+  every other entry byte-identical, re-imports the result and compares every edited field
+  before writing. The opaque 32-byte header block at `0x30` is preserved untouched.
+- **Diagnostics.** Failures no longer collapse into one message: the error dialog offers a
+  technical report listing every file found, its size, and why it was accepted or rejected
+  (unsupported archive, empty archive, no save files, unsupported native format, wrong game
+  version, corrupted save, undecryptable payload).
+- **Existing features unchanged.** Xbox 360 STFS packages, `EDIT` payload editing with all
+  21 000 players, backups, comparison and the whole UI still work exactly as before.
+
+## Verified against the two supplied backups
+
+| | PES 2017 backup | PES 2018 backup |
+| --- | --- | --- |
+| Packages found | 4 (ML, BAL, SYSTEM, rotated SYSTEM copy) | 3 (ML, BAL, SYSTEM) |
+| Detected game / type | PES 2017 · Master League | PES 2018 · Master League |
+| Teams parsed | 498 (`ARSENAL FC`, `LIVERPOOL FC`, …) | 503 |
+| Player name records | 534 (`M. BOLDWIN`, …) | 509 |
+| Edit round trip | PASS — 3 fields, ≤ 98 bytes changed, re-imported and compared | PASS |
+| No-op export | Byte identical | Byte identical |
 
 ## Deliberately not included
 
-- Career budgets, wages, contracts and career statistics — the layout has no public
-  reverse-engineering, so these are **not editable** instead of being guessed.
-- RSA re-signing of the package — impossible without the console keyvault. The hash chain
-  is rebuilt; signature handling is documented as a gap.
+- Native career attributes, skills, budgets, wages, contracts and career statistics — the
+  tables are not decoded, so they are shown unavailable instead of guessed.
+- RSA re-signing of Xbox 360 packages — impossible without the console keyvault.
 - Any game file, club crest or player likeness.
 
 ## Artifacts
 
 | File | Size | SHA-256 |
 | --- | --- | --- |
-| `TYphon-PES-Save-Editor-1.0.0-release.apk` (`com.typhon.peseditor`) | 1 328 938 B | `8442eab36a9209bd281123fb511112d095c0e5f3ae6850029c5f94d8214758bf` |
-| `TYphon-PES-Save-Editor-1.0.0-debug.apk` (`com.typhon.peseditor.debug`) | 8 516 955 B | `1f530a75d708e5146b0e1abe97984af2d4ac3fad133f6b6bb2cf2b47b18c4933` |
+| `TYphon-PES-Save-Editor-1.1.0-release.apk` (`com.typhon.peseditor`) | 1 356 106 B | `d38f6f4795887a5f017048947254e2882ac1542d344ed992fdfb2f9544af9035` |
+| `TYphon-PES-Save-Editor-1.1.0-debug.apk` (`com.typhon.peseditor.debug`) | 8 587 799 B | `4d5b81e5c6901e807bc331d786dd6673578ddd6d7b1873d1d1bf235f8c122069` |
+
+Downloads: release https://gofile.io/d/xtK9BWb1 · debug https://gofile.io/d/Lr4TxHRW
 
 Signature: self-signed, `CN=TYphon Lhoucine` (key committed as
 `app/keystore/typhon-release.jks` so updates install over each other).
 
 ## Testing
 
-17 JVM tests, 0 failures — differential decode of both games, crypto round trips, STFS
-hash chain, full import → edit → export → reopen → compare. Details and the explicit list
-of what could not be tested (no device, no retail save, no console) are in
-[VERIFICATION.md](VERIFICATION.md).
+35 JVM tests, 0 failures — the original 17 engine tests plus 18 new import tests, including
+`RealBackupFixtureTest`, which runs the two real backups above. Details, and the explicit
+list of what could not be tested (no Android device, no console, in-game acceptance of an
+edited career save not observed), are in [VERIFICATION.md](VERIFICATION.md).
 
 ## Install
 
 1. Allow installation from unknown sources for your file manager/browser.
-2. Install the release APK.
-3. Import a save you exported from your Xbox 360 (or a raw `EDIT` payload).
-4. Keep a backup: Save Manager → **Backup original** before the first export.
-
-If an older debug build is installed, uninstall it first (`com.typhon.peseditor.debug` is
-a separate package and can coexist).
+2. Install the release APK (it upgrades v1.0.0 in place).
+3. Import a backup ZIP from the port (Settings → Game files → Back up saves…) or an Xbox
+   360 save.
+4. Keep a backup: Save Manager / Career screen → **Backup original** before the first export.

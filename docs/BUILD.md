@@ -19,7 +19,7 @@ export JAVA_HOME=/path/to/jdk-17
 export ANDROID_HOME=/path/to/android-sdk
 echo "sdk.dir=$ANDROID_HOME" > local.properties      # if not already present
 
-./gradlew :app:testDebugUnitTest     # 17 engine tests, must all pass
+./gradlew :app:testDebugUnitTest     # 35 tests, must all pass
 ./gradlew :app:assembleDebug        # app/build/outputs/apk/debug/app-debug.apk
 ./gradlew :app:assembleRelease      # app/build/outputs/apk/release/app-release.apk
 ```
@@ -75,5 +75,5 @@ app/src/main/java/com/typhon/peseditor/
   stfs/                    Xbox 360 package parsing, extraction, in-place write, rehash
   save/                    detector, database, edit session, comparator, Android storage
   ui/                      Compose theme, components, screens, editor state
-app/src/test/              17 engine tests + C-reference fixtures
+app/src/test/              35 tests + C-reference fixtures; real backups in fixtures/raw (not committed)
 ```
