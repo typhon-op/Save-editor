@@ -60,10 +60,10 @@ ZIP, handed each entry to the PES header decryptor and rejected every one of the
 
 | File | Size | SHA-256 |
 | --- | --- | --- |
-| `TYphon-PES-Save-Editor-1.1.0-release.apk` (`com.typhon.peseditor`) | 1 356 106 B | `d38f6f4795887a5f017048947254e2882ac1542d344ed992fdfb2f9544af9035` |
-| `TYphon-PES-Save-Editor-1.1.0-debug.apk` (`com.typhon.peseditor.debug`) | 8 587 799 B | `4d5b81e5c6901e807bc331d786dd6673578ddd6d7b1873d1d1bf235f8c122069` |
+| `TYphon-PES-Save-Editor-1.1.0-release.apk` (`com.typhon.peseditor`) | 1 356 834 B | `d7cef6900079af0b7aa630be9519b10cb8eeb4d33de77b7fd89d4610a9ab9424` |
+| `TYphon-PES-Save-Editor-1.1.0-debug.apk` (`com.typhon.peseditor.debug`) | 8 647 190 B | `24ef4c28dd6cb7a974f7b142825f381ddc1b0341d8f93e8a2f327e243818bed2` |
 
-Downloads: release https://gofile.io/d/xtK9BWb1 · debug https://gofile.io/d/Lr4TxHRW
+Downloads: release https://gofile.io/d/vcmJlDtn · debug https://gofile.io/d/1OD3mc2A
 
 Signature: self-signed, `CN=TYphon Lhoucine` (key committed as
 `app/keystore/typhon-release.jks` so updates install over each other).

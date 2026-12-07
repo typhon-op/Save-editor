@@ -41,18 +41,29 @@ class SaveStore(private val context: Context) {
                 file = file,
                 name = displayNameOf(file),
                 bytes = file.length(),
-                profile = runCatching {
-                    SaveDetector.load(file.readBytes(), file.name).decoded.profile.displayName
-                }.getOrNull(),
+                profile = runCatching { describe(file) }.getOrNull(),
                 modified = file.lastModified()
             )
         } ?: emptyList()
 
     fun displayNameOf(file: File): String =
         runCatching {
-            val loaded = SaveDetector.load(file.readBytes(), file.name)
-            "${loaded.decoded.profile.displayName} - ${loaded.displayName.substringAfterLast('/')}"
+            val outcome = SaveImporter.import(file.readBytes(), file.name)
+            when (outcome) {
+                is ImportOutcome.Native -> {
+                    val pkg = outcome.backup.primary()
+                    "${pkg.save.header.gameLabel} - ${pkg.saveType.label} (${file.name})"
+                }
+                is ImportOutcome.Xbox ->
+                    "${outcome.loaded.decoded.profile.displayName} - ${outcome.loaded.displayName.substringAfterLast('/')}"
+            }
         }.getOrDefault(file.name)
+
+    /** Short profile label used by the library list. */
+    private fun describe(file: File): String? = when (val outcome = SaveImporter.import(file.readBytes(), file.name)) {
+        is ImportOutcome.Native -> outcome.backup.primary().save.header.gameLabel + " native backup"
+        is ImportOutcome.Xbox -> outcome.loaded.decoded.profile.displayName
+    }
 
     fun importFromUri(uri: Uri, suggestedName: String?): File {
         val name = sanitise(suggestedName ?: "save-${timestamp()}.pes")
