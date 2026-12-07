@@ -6,6 +6,10 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | Unsigned release | `releaseUnsigned` | `com.typhon.peseditor` | 4 / 1.2.1-unsigned | 1 381 286 B | `6133318c9abbc6499833d34f30a6cb1f85f911dd5995324c7b41f2b624da31cf` | `fffddfb17a4a1240983afd04d6260034` |
 
+Download: https://gofile.io/d/Njjx0QER (re-downloaded from that link and MD5-compared to the
+built APK). Gofile's own reported MD5 for the upload is `fffddfb17a4a1240983afd04d6260034`,
+identical to the local file.
+
 Built with `./gradlew :app:assembleReleaseUnsigned` (same R8 minify/resource shrink as
 `release`, `signingConfig = null`). The normal `release` signing configuration was not modified.
 
