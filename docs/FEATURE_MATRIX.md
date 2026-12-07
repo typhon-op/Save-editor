@@ -63,7 +63,8 @@ there is no STFS container and no RSA signature.
 | Save type from header byte | Verified — `0x0A` ML, `0x0B` BAL, `0x10` SYSTEM | Verified |
 | Team table (base 0x50, stride 0x520) | Verified — 498 teams | Verified — 503 teams |
 | Team names / short names | Verified — `ARSENAL FC` / `ARS` | Verified — `ARSENAL FC` / `ARS` |
-| Player name table (stride 632) | Verified — 534 records, `M. BOLDWIN` | Verified — 509 records |
+| Staff/manager table (stride 632) | Verified — 535 named, `M. BOLDWIN` | Verified — 510 named |
+| Staff ↔ club binding (`club+0x1FC` id) | Verified — 497/497 ids resolve | Verified — 502/502 ids resolve |
 | Edit team name, short name, player name | Verified round trip | Verified round trip |
 | Export rebuilds the archive | Verified — re-imported and compared | Verified |
 | Untouched data preserved | Verified — only edited fields differ | Verified — no-op export byte identical |

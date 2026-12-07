@@ -107,16 +107,58 @@ the evidence that this pair is Master-League-only. Editing writes both records.
 
 The created player is named in `data.inf` (`JMÉZLIO TAVARES / DIJON FCO` for PES 2018).
 That exact text is also present in `data.bin` at `0x84FEDB` and `0x84FF02` (PES 2018 BL), i.e.
-inside the career block, not inside the 601-record player table. For PES 2017 the career player
-(`S. AGÜERO`) is a real roster player and appears nowhere in the payload — his data lives in the
-base game files.
+inside the career block, not inside the 601-record staff table. For PES 2017 the career player
+(`S. AGÜERO`) is a roster player: `AGUERO` occurs twice in the *inflated* payload
+(see [Chunked zlib tail](#chunked-zlib-tail-where-the-roster-actually-lives)), which is where
+the roster lives — not in the plaintext area.
 
 The editor therefore shows the decoded name from the package description, reports the payload
 offsets where that text occurs, and searches the player table for a matching record. Those
 offsets are **reported, not written**: the field width and terminator of that block were not
 established.
 
+## Correction (2026-12-07): this table is club staff, not players
+
+A second pass over the same payloads (`audit/audit_fixtures.py`, `audit/record_stats.py`)
+established what the 632-byte records actually are.
+
+```
+club record +0x1FC   u32 BE   id of the staff entry belonging to this club
+                              (FF FF FF F5 = no staff, FF FF FF FF = empty)
+entry record +0x10   u32 BE   the entry's own id (0x32323232 is the SIGNATURE, not an id)
+```
+
+Measurements on the fixtures:
+
+| | PES 2017 | PES 2018 |
+| --- | --- | --- |
+| clubs with a staff id | 497 / 498 | 502 / 503 |
+| those ids resolving to an entry | **497** | **502** |
+| named entries with unique ids | 534 of 535 | 509 of 510 |
+
+The entries are the clubs' managers. Spot checks against the real game: index 8
+`LIVERPOOL FC` → `J. KLOPP`, index 43/49 `FC BARCELONA` → `LUIS ENRIQUE`, index 100/111
+`SL BENFICA` → `RUI VITÓRIA`.
+
+Further evidence that this is not the playable player database: `MESSI`, `RONALDO`, `BUFFON`,
+`NEUER`, `HAZARD` and `GRIEZMANN` occur **zero times in the plaintext area**. They do occur
+inside the inflated chunk payload (`MESSI` 8× in 2017, 6× in 2018; `SUAREZ` 13× / 11×), which
+is the roster this table is not.
+
+Consequences for the editor:
+
+- editing `entry+0x14` renames a club's manager/staff member (it still round-trips exactly);
+- the old "player attributes" idea does not apply to this table: the fields inside a staff
+  record are staff attributes, and no column in it could be tied to a named value;
+- the old `TeamRecord.playerIds` roster (32 ids + 32 numbers) does not exist in this format and
+  was replaced by the `+0x1FC` binding.
+
 ## Not established (and what evidence is needed)
+
+> A second batch of saves supplied exactly the pairs listed below. Those pairs were diffed byte
+> by byte; the outcome is recorded in
+> [Paired-save binding results](#paired-save-binding-results-batch-2). Four fields were tested
+> and **none could be bound**, so the table below is still the honest state.
 
 | Field | State | What would establish it |
 | --- | --- | --- |
@@ -139,4 +181,74 @@ control is enabled.
 - The 32-byte integrity block at `0x30` is copied through untouched.
 - Export is refused if re-importing the rebuilt package does not reproduce every edited field.
 - Text is written as ISO-8859-1 so a fixed-width field never changes size.
+
+## Chunked zlib tail: where the roster actually lives
+
+Measured on all eight paired files (2017 and 2018, ML and BAL). After the plaintext record area
+every save carries a run of **independent zlib streams**. Each inflates to exactly 262,144 bytes
+and there are always 18 of them, so the payload is a fixed 4,718,592 bytes in every save of both
+games:
+
+| Save | stream starts | chunks | inflated payload |
+| --- | --- | --- | --- |
+| PES 2017 ML and BAL | `0xA43678` | 18 | 4,718,592 B |
+| PES 2018 ML and BAL | `0xAD3FAC` | 18 | 4,718,592 B |
+
+Stream boundaries move between saves because each chunk compresses to a different size
+(73 KB – 84 KB), so an offset inside a chunk is only stable *after* inflation.
+`audit/decompress_chunks.py` walks the run and writes the concatenated payload:
+
+```
+python3 audit/decompress_chunks.py fixtures/raw/pairs/p17/s1/saves/BL00000000/data.bin out.bin
+```
+
+The payload is the **roster database**. It holds the player names in plain text (17,704 distinct
+ASCII strings in the 2017 BAL payload — `P. MERTESACKER`, `L. KOSCIELNY`, `A. RAMSEY`, …)
+together with compact 16-bit stat pairs and a high-entropy per-player block that is not plain
+text.
+
+Consequence for the editor: **player attributes are not in the plaintext record area the engine
+currently parses.** Reading or writing them requires inflating the 18 chunks, locating the
+record inside the payload and re-compressing the stream. The engine does not do that yet, which
+is why the attribute editors stay disabled.
+
+## Paired-save binding results (batch 2)
+
+`Pes saves.zip` (MediaFire, later mirrored on Dropbox) — SHA-256
+`7b49615a5066d7e8f23eb6bb292e139ff8b6ead99c3c84c21b113563feb3ef04`, 14,353,695 B, identical to
+the MediaFire record — contains `Pes 2017/Save 1.zip`, `Save 2.zip` and the same two for 2018.
+The stated edits are:
+
+| Context | Field | before → after |
+| --- | --- | --- |
+| PES 2017 ML | Transfer budget | 32,550,980 → 31,113,430 |
+| PES 2017 ML | Salary budget | 5,714,940 → 5,703,660 |
+| PES 2017 BAL | Swerve | 84 → 85 |
+| PES 2017 BAL | Focus points | 0 → 3 |
+| PES 2018 ML | Salary budget | 15,547,700 → 15,917,860 |
+| PES 2018 ML | Transfer budget | 40,886,160 → 40,725,930 |
+| PES 2018 BAL | Swerve | 65 → 66 |
+| PES 2018 BAL | Focus points | 0 → 3 |
+
+Result: **none of these four fields could be bound.** What the measurements show:
+
+- **ML budgets.** Neither value occurs anywhere in the save — plaintext area or inflated
+  payload — under u16/u24/u32/u64 in either byte order at scale ×1…×10000 or ÷1…÷10000, nor as
+  f32/f64. They are not stored as a plain number; they are derived from other data or encoded.
+  No offset was invented to cover this.
+- **BAL Swerve 2017.** Exactly one plaintext byte changes 84 → 85 (`0x9BA683`), and it sits at
+  the end of a 47-sample curve whose tail reads `… 0x57 0x56 0x56 0x54 0x54`. That is a
+  development-curve sample, not an attribute column, and no 84 → 85 exists in the inflated
+  payload at all. It is therefore not evidence for the attribute offset.
+- **BAL Swerve 2018.** 65 → 66 appears 39 times in the inflated payload and 8 times inside the
+  compressed chunks; nothing in these pairs identifies which occurrence belongs to the edited
+  player.
+- **BAL Focus points.** 4,993 (2017) and 8,263 (2018) same-offset candidates change 0 → 3 in the
+  save file; nothing in these pairs disambiguates them.
+
+Cause of most of the noise: each pair was captured after playing, so 12,015 – 317,133 ranges
+differ between the two saves. Diffing them also shows that one 632-byte staff record and one
+520-byte team record were *inserted* between save 1 and save 2, which shifts every later offset.
+A binding needs the edit made without advancing the career, and preferably with a larger delta
+than ±1.
 

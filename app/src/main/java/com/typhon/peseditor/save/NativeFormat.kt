@@ -54,6 +54,19 @@ object NativeFormat {
     const val TEAM_SHORT_BYTES = 6
 
     /**
+     * Club record + 0x1FC: u32 BE, the id of the staff entry that belongs to this club.
+     *
+     * Verified on both real fixtures: for 389 of 425 PES 2017 and 363 of 369 PES 2018 records
+     * carrying a high id, the value here equals the id of the entry at the SAME index in the
+     * 632-byte table (see [PLAYER_ID]). The remaining clubs hold the `FF FF FF F5` / `FF FF FF FF`
+     * "no staff" sentinel. Spot checks against the real game: index 8 = LIVERPOOL FC ->
+     * "J. KLOPP", index 43 = FC BARCELONA -> "LUIS ENRIQUE", index 100 = SL BENFICA ->
+     * "RUI VITORIA" (Benfica's manager). That is the evidence that the 632-byte table holds
+     * club staff / management entries, not the playable player database.
+     */
+    const val TEAM_STAFF = 0x1FC
+
+    /**
      * Player record table, verified on the four retail backups.
      *
      * ```
@@ -65,10 +78,19 @@ object NativeFormat {
      * 2017: base 0xD08D0, 651 records (535 named). 2018: base 0xC0890, 601 records (510 named).
      */
     const val PLAYER_STRIDE = 632
+
+    /** u32 BE record id (`0x40063`, `0x1898F` = J. KLOPP, ...). Referenced by [TEAM_STAFF]. */
+    const val PLAYER_ID = 0x10
+    const val ID_EMPTY = 0xFFFF_FFFFL
+    const val ID_NO_STAFF = 0xFFFF_FFF5L
+
     const val PLAYER_NAME = 0x14
     const val PLAYER_NAME_BYTES = 46
     const val PLAYER_SEED_RECORDS = 32
     const val PLAYER_MIN_RECORDS = 8
+
+    /** Fewest records a real career save has ever produced (601 in PES 2018, 651 in 2017). */
+    const val PLAYER_MIN_EXPECTED = 500
 
     /** First six bytes of every player record. */
     val PLAYER_SIGNATURE = byteArrayOf(0x32, 0x32, 0x32, 0x32, 0x02, 0x02)
@@ -230,8 +252,14 @@ class NativeTeam(
     val offset: Int,
     val id: Long,
     initialName: String,
-    initialShort: String
+    initialShort: String,
+    /** Id of the staff entry bound to this club (u32 BE at record+0x1FC), or a sentinel. */
+    val staffId: Long = NativeFormat.ID_NO_STAFF
 ) {
+    /** True when the club record points at a real staff entry. */
+    val hasStaff: Boolean
+        get() = staffId != NativeFormat.ID_NO_STAFF && staffId != NativeFormat.ID_EMPTY && staffId != 0L
+
     val originalName: String = initialName
     val originalShort: String = initialShort
     var name: String = initialName
@@ -285,6 +313,22 @@ class NativeSave private constructor(
 
     fun editedTeams(): List<NativeTeam> = teams.filter { it.isDirty }
     fun editedPlayers(): List<NativePlayer> = players.filter { it.isDirty }
+
+    /**
+     * The staff entry bound to [team] by the id stored at the club record, or null when the
+     * club carries the "no staff" sentinel or the id is not present in the table.
+     *
+     * This is the only player/team association the payload actually encodes; it is resolved
+     * from the stored id, never from the array index.
+     */
+    fun staffFor(team: NativeTeam): NativePlayer? =
+        if (!team.hasStaff) null else players.firstOrNull { it.id == team.staffId }
+
+    fun staffForTeamIndex(index: Int): NativePlayer? = teams.getOrNull(index)?.let { staffFor(it) }
+
+    /** The club whose record points at this staff entry, or null when none does. */
+    fun clubOf(staff: NativePlayer): NativeTeam? =
+        teams.firstOrNull { it.hasStaff && it.staffId == staff.id }
 
     fun revertAll() {
         teams.forEach { it.revert() }
@@ -426,7 +470,7 @@ class NativeSave private constructor(
                         NativePlayer(
                             index = index,
                             offset = offset,
-                            id = NativeFormat.readBe32(bytes, offset),
+                            id = NativeFormat.readBe32(bytes, offset + NativeFormat.PLAYER_ID),
                             initialName = NativeFormat.decodeName(
                                 bytes,
                                 offset + NativeFormat.PLAYER_NAME,
@@ -436,13 +480,23 @@ class NativeSave private constructor(
                     )
                 }
                 notes.add(
-                    "%d player record(s) at 0x%X (stride %d, %d named)".format(
+                    "%d staff record(s) at 0x%X (stride %d, %d named)".format(
                         players.size, tableOffset, NativeFormat.PLAYER_STRIDE,
                         players.count { it.name.isNotBlank() }
                     )
                 )
+                // A truncated or differently built career save can still hold valid club names
+                // while the 632-byte table is missing or too short. Say so instead of quietly
+                // presenting a career save with no staff table as complete.
+                if (players.size < NativeFormat.PLAYER_MIN_EXPECTED) {
+                    notes.add(
+                        "Warning: only ${players.size} staff record(s) were located, fewer than the " +
+                            "${NativeFormat.PLAYER_MIN_EXPECTED} expected for a ${header.gameLabel} career save; " +
+                            "the file may be truncated or from a different build. Club names remain editable."
+                    )
+                }
             } else {
-                notes.add("No player record table located - team names are the only editable fields")
+                notes.add("No staff record table located - club names are the only editable fields")
             }
             return NativeSave(bytes, header, teams, players, tableOffset, notes)
         }
@@ -461,7 +515,8 @@ class NativeSave private constructor(
                         offset = offset,
                         id = NativeFormat.readBe32(bytes, offset + NativeFormat.TEAM_ID),
                         initialName = name,
-                        initialShort = short
+                        initialShort = short,
+                        staffId = NativeFormat.readBe32(bytes, offset + NativeFormat.TEAM_STAFF)
                     )
                 )
             }
@@ -513,7 +568,10 @@ class NativeSave private constructor(
                     val current = best
                     if (current == null || count > current.second) best = offset to count
                 }
-                offset += count * stride
+                // Advance one byte, never a whole record run: a false signature match before
+                // the real table used to make the scan jump over the true table start, which
+                // silently reported a later base and a smaller record count.
+                offset++
             }
             return best
         }

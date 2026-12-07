@@ -1,3 +1,53 @@
+# TYphon Lhoucine — PES 2017/2018 Save Editor — v1.5.0
+
+Android 7.0+ (API 24), landscape, offline, universal (no native code).
+
+## v1.5.0 — save-engine audit (no new editors)
+
+A correctness milestone. Nothing was added to the UI; what changed is what the engine knows.
+
+### The table is club staff, not players
+
+The 632-byte table was audited against the real backups and is the **club staff/management**
+table:
+
+- club record `+0x1FC` holds a u32 BE staff id, and it resolves into the table for **497 of
+  498** clubs (PES 2017) and **502 of 503** (PES 2018) — every non-sentinel id resolves;
+- the resolved entries are the real managers: index 8 `LIVERPOOL FC` → `J. KLOPP`, index 43/49
+  `FC BARCELONA` → `LUIS ENRIQUE`, index 100/111 `SL BENFICA` → `RUI VITÓRIA`;
+- no real player name (Messi, Ronaldo, Buffon, Neuer, Hazard, Griezmann) occurs anywhere in the
+  four career payloads.
+
+Editing those names is still real and still round-trips; the app was simply calling them
+players. The engine, the import notes and the docs now call them staff.
+
+### Fixes
+
+- **Record id.** Every entry reported `0x32323232` (875 770 417) because the id was read from
+  the record signature at `+0`. The id is the u32 BE at `+0x10`; it is now decoded, and the
+  real ids are unique across named entries.
+- **Table scan.** After a candidate run the scanner advanced a whole run, so a false signature
+  match before the real table could hide the true start and report a wrong base and a short
+  count. It now advances one byte.
+- **Roster association.** `TeamRecord.playerIds` were read from a roster layout that does not
+  exist in this format, so every club reported 0 associated entries. Replaced by the verified
+  `+0x1FC` id binding.
+- **Short tables.** A career payload whose staff table is missing or shorter than 500 records
+  now says so in the import notes instead of passing as a complete save.
+
+### Tests
+
+`./gradlew :app:testDebugUnitTest` — **87 tests, 0 failures, 0 skipped**, including the new
+`FixtureStructureTest` (13), which runs the full import → edit → export → re-import cycle for
+each of the four contexts on the real archives.
+
+### Still unsupported (unchanged, and now with a documented reason)
+
+Attributes, Master League budgets, Followers and BAL development values have no verifiable byte
+range in these files. No offset was invented for them. See [AUDIT.md](AUDIT.md).
+
+---
+
 # TYphon Lhoucine — PES 2017/2018 Save Editor — v1.2.1
 
 Android 7.0+ (API 24), landscape, offline, universal (no native code).

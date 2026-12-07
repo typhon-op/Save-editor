@@ -11,8 +11,8 @@ android {
         applicationId = "com.typhon.peseditor"
         minSdk = 24
         targetSdk = 34
-        versionCode = 6
-        versionName = "1.4.0"
+        versionCode = 7
+        versionName = "1.5.0"
 
         // Pure Kotlin: no NDK, no native libraries. The generated APK therefore runs on
         // any ARMv8.0-A (and ARMv7) Android device without ARMv8.2/LSE requirements.
@@ -86,7 +86,9 @@ android {
     testOptions {
         unitTests.isReturnDefaultValues = true
         unitTests.all {
-            it.maxHeapSize = "3g"
+            // The largest fixture is a 12 MB payload; 1.5 GB is ample and keeps the test JVM
+            // inside the memory of a small build host (a 3 GB heap got the daemon OOM-killed).
+            it.maxHeapSize = "1536m"
         }
     }
 

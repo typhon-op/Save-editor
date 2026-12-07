@@ -1,0 +1,201 @@
+# Save-engine audit — 2026-12-07 (milestone 1.5.0)
+
+Technical audit of the PES 2017 / PES 2018 native-port save engine, performed on the two real
+backups supplied for this project. Every claim below is backed by a measurement on those files;
+the scripts that produce the measurements are in `audit/`.
+
+## 1. Material inspected
+
+| Reference | Result |
+| --- | --- |
+| `pes2017-saves-20261207-115748.zip` (MediaFire) | **downloaded**, SHA-256 `abd8744ac98f154dec3e58ba61537c6c57cfa52fda7dfedee9c9e1e94fec51b9` |
+| `pes2018-saves-20261207-120714.zip` (MediaFire) | **downloaded**, SHA-256 `e4aa74d04aedc67894ae723865db03b42075d9b988e1c94749eedd4eb1ee656b` |
+| PES 2017 native-port APK (`gofile.io/d/09ESQZUs`) | **not downloaded** — not needed to decode `data.bin`; the payloads are the authoritative evidence |
+| PES 2018 native-port APK (`gofile.io/d/PoXDIC9G`) | **not downloaded**, same reason |
+| `Pes saves.zip` (MediaFire → Dropbox mirror) | **downloaded**, SHA-256 `7b49615a…feb3ef04`; paired saves, analysed in §10 |
+| PES 2017 `default.xex` (Dropbox) | **not downloaded** — console executable, not the save payload |
+| PES 2018 `default.xex` (MediaFire) | **not downloaded**, same reason |
+
+Both archives are produced by the ports' own *Back up saves* feature and contain plain
+directories, not STFS containers:
+
+```
+saves/SYSTEM00000000/{.xcontent,data.inf,data.png,data.bin}
+saves/ML00000000/    {…}      PES 2017 only also has saves/SYSTEM00000000.bak/
+saves/BL00000000/    {…}
+```
+
+File sizes: 2017 ML 11 607 529 B, 2017 BL 11 568 265 B, 2017 SYSTEM 342 664 B,
+2018 ML 12 204 687 B, 2018 BL 12 168 908 B, 2018 SYSTEM 201 560 B.
+
+## 2. Confirmed structure of `data.bin`
+
+Measured with `audit/audit_fixtures.py` and `audit/record_stats.py`.
+
+| Region | Layout | Evidence |
+| --- | --- | --- |
+| Header `0x00` | u32 LE save type `0x0A` ML / `0x0B` BAL / `0x10` SYSTEM | all six payloads |
+| Header `0x04` | u32 BE `0x50` (header size) | all six |
+| Header `0x08` | u32 BE declared size, e.g. `0xEC19EC` (2017), `0xF52320` (2018) | all six |
+| Header `0x20` | u32 LE version marker `25` (2017), `80`/`81`/`67` (2018) | all six |
+| `0x30` | 32 opaque bytes, different in every save | not a SHA-256 of any tested slice |
+| `0x50` | club table, stride `0x520` | 498 (2017) / 503 (2018) names |
+| club `+0x04` | 46-byte name | `ARSENAL FC` … `THE OLD BOYS` / `WORLD SELECTION` |
+| club `+0x4A` | 6-byte short name (text, NUL, `0xFF` padding) | `ARS`, `LIV`, … |
+| club `+0x1FC` | u32 BE **staff id** | see §3 |
+| `0xD08D0` / `0xC0890` | 632-byte entry table | 651 (2017) / 601 (2018) entries |
+| entry `+0x00` | signature `32 32 32 32 02 02` | every entry |
+| entry `+0x10` | u32 BE **entry id** | see §3 |
+| entry `+0x14` | 46-byte name | 535 (2017 ML) / 510 (2018 ML) named |
+| entry `+0x46` | `FF FF` | every entry |
+
+The documented counts are confirmed exactly: **498 / 503 clubs**, **651 / 601 entries**,
+**535 / 510 named** (ML), **533 / 508 named** (BAL). The earlier claim that the table base or
+the record count was wrong was itself wrong — it came from a scanner that jumped over the true
+table start (see D-3).
+
+## 3. The decisive finding: this table is club staff, not players
+
+The 632-byte entries are **club staff / management records**, not the playable player
+database. Three independent pieces of evidence:
+
+1. **Structural binding.** Club record `+0x1FC` holds a u32 BE id. In PES 2017 **497 of 498**
+   clubs carry a non-sentinel value and **all 497 resolve** to an entry whose `+0x10` id is
+   exactly that value (PES 2018: **502 of 503**, all 502 resolve). Clubs without staff store
+   `FF FF FF F5`.
+2. **Identity against the real game.**
+   - index 8 `LIVERPOOL FC` → `J. KLOPP` (Liverpool manager 2015-2024)
+   - index 43/49 `FC BARCELONA` → `LUIS ENRIQUE` (Barcelona manager 2014-2017)
+   - index 100/111 `SL BENFICA` → `RUI VITÓRIA` (Benfica manager 2015-2019)
+3. **Absence of real players.** The names Messi, Ronaldo, Buffon, Neuer, Hazard and Griezmann
+   occur **nowhere** in any of the four career payloads. Real player data lives in the base
+   game, not in the career save.
+
+Consequence: the previous build labelled this table "Master League player database" and
+described the rows as players. That label is wrong. The entries that the app edits are staff
+names (club managers plus additional staff), and the "player attributes" shown for them would
+be staff fields, not football attributes.
+
+## 4. Confirmed defects
+
+| Id | Defect | Root cause | State |
+| --- | --- | --- | --- |
+| D-1 | Every entry reported the same id `0x32323232` (decimal 875 770 417) | the id was read from `record+0`, which is the 6-byte record signature `32 32 32 32 02 02`; the real id is the u32 BE at `record+0x10` | **fixed** |
+| D-2 | The 632-byte table was presented as a player database | the table was never semantically identified; only its names were decoded | **fixed in the model and documentation**; the UI still uses the word "player" in places (see §8) |
+| D-3 | The table scan could report a wrong base and a smaller count | after a candidate run it advanced by `count * stride`, so a false signature match before the real table made the scan jump over the true table start | **fixed** (advance one byte) |
+| D-4 | Player/team association was not decoded at all | `TeamRecord.playerIds` were parsed from a roster layout that does not exist in this format, so every club reported 0 players | **replaced** with the verified `club+0x1FC` → entry id binding |
+| D-5 | Master League finances, Followers, attributes and BAL training are displayed as rows | they are placeholders with `NOT VERIFIED` status and no byte range | **unchanged, still unsupported** (see §6) |
+| D-6 | BAL created player is decoded only as text from `data.inf` | the career block stores the name (`JMÉZLIO TAVARES` at `0x84FEDB` and `0x84FF02` in the 2018 BAL payload) but no field of that block could be tied to a named game value | **unchanged, still unsupported** |
+
+Nothing was removed: the name editors, the export/verify pipeline, undo, the four slots and the
+detection router all keep working.
+
+## 5. What the save does NOT contain (measured)
+
+| Question | Measurement | Conclusion |
+| --- | --- | --- |
+| Real player database | 0 occurrences in the plaintext area of 4 payloads; present in the inflated chunk payload (`MESSI` 8× in 2017, 6× in 2018) | the roster is in the compressed tail, not in the plaintext tables (see §10) |
+| Player attributes for a named player | the 651/601 entries are staff; 204 of 632 bytes are constant across all entries and no column can be tied to a known value | **cannot be decoded from these files** |
+| ML budget / Followers | a single sample per save type; no paired baseline/changed save exists | **cannot be decoded** (a paired save is required) |
+| BAL player attributes | name located in the career block; surrounding 0x278-byte records contain repeating 33-byte blocks whose fields cannot be named | **cannot be decoded** |
+| Checksum / integrity at `0x30` | 32 bytes, different per save; not SHA-256 of the whole file, the body, or the header | derivation **unknown**; preserved byte-for-byte on export (never rewritten) |
+
+The only honest way to close those gaps is a **paired save**: save a baseline, change exactly
+one value in the game, save again, and diff. The engine already implements that workflow
+(`CareerCalibration`), which binds an offset only when the diff proves it, and rejects pairs of
+different type/game/size.
+
+## 6. Feature status after this milestone
+
+Status vocabulary required by the milestone: PASS / PARTIAL / UNSUPPORTED / FAILED / NOT TESTED.
+
+| Context | Field group | Status | Basis |
+| --- | --- | --- | --- |
+| PES 2017 ML | club name, short name | **PASS** | real fixture, export → re-import, byte-exact |
+| PES 2017 ML | staff/manager name (632-byte table) | **PASS** | real fixture, export → re-import, only that field's bytes change |
+| PES 2017 ML | ML manager pair (`hassan`) | **PASS** | real fixture, both records written |
+| PES 2017 ML | staff ↔ club association | **PASS** | 497/497 ids resolve; Klopp/Enrique/Vitória spot checks |
+| PES 2017 ML | budget, Followers, attributes | **UNSUPPORTED** | no byte range can be established from one sample |
+| PES 2017 BAL | club name, staff name | **PASS** | real fixture, export → re-import |
+| PES 2017 BAL | created player `S. AGÜERO` data | **UNSUPPORTED** | his record is inside the uninflated zlib tail; no attribute column is bound (§10) |
+| PES 2017 BAL | training, trust, focus | **UNSUPPORTED** | no verified field |
+| PES 2018 ML | club name, short name, staff name | **PASS** | real fixture, export → re-import |
+| PES 2018 ML | Transfer/Salary budget, Followers | **UNSUPPORTED** | no byte range; structures are not assumed identical to 2017 |
+| PES 2018 BAL | club name, staff name | **PASS** | real fixture, export → re-import |
+| PES 2018 BAL | created player `JMÉZLIO TAVARES` attributes | **UNSUPPORTED** | name located, fields not decodable |
+| All | detected from payload, not filename | **PASS** | version marker + type byte + declared size |
+| All | unknown bytes preserved on export | **PASS** | byte-level diff outside edited ranges |
+| All | in-game acceptance of an edited save | **NOT TESTED** | no device/port available here; `0x30` derivation unknown |
+| All | APK launched on a device | **NOT TESTED** | no emulator/device in this environment |
+
+## 7. Fixes implemented in 1.5.0
+
+- `NativeFormat.PLAYER_ID = 0x10` and `TEAM_STAFF = 0x1FC` constants with the evidence in the
+  source comments; `NativePlayer.id` now reads the stored id.
+- `NativeTeam.staffId` + `hasStaff`; `NativeSave.staffFor(team)`, `staffForTeamIndex(index)`,
+  `clubOf(entry)` resolve the association from the stored id.
+- `findPlayerTable` advances one byte per step, so a false signature match can no longer hide
+  the real table start.
+- Version 1.5.0 (versionCode 7).
+- New `FixtureStructureTest` regression suite (see §9).
+- Analysis scripts committed under `audit/` so every measurement above can be reproduced with
+  `python3 audit/audit_fixtures.py` and `python3 audit/record_stats.py`.
+
+## 8. Known, still-open items
+
+- The UI text still says "Player database" / "player records" for the staff table. Renaming
+  every screen label was deliberately left out of this engine milestone (it changes no binary
+  behaviour) and is the next cosmetic-but-honest fix.
+- BAL and ML attribute editors remain unbound; they show `NOT VERIFIED` and cannot write.
+- The `0x30` integrity block is copied through untouched. If the game validates it, an edited
+  save may be rejected in-game; that cannot be determined without the port running.
+
+## 9. Results
+
+- Unit tests: **87 / 87 pass, 0 failures, 0 skipped** (both real archives present, so no
+  fixture test skipped). New suite `FixtureStructureTest` (13 tests), including the full
+  import → edit → export → re-import cycle for all four contexts.
+- APKs: debug 8 795 859 B, releaseUnsigned 1 389 678 B, release 1 397 846 B — all
+  `versionCode 7`, `versionName 1.5.0`. Copies in `artifacts/`.
+- Not verified: launching the APK on a device, and loading an edited save in the game. No
+  device or emulator exists in this environment.
+
+See [VERIFICATION.md](VERIFICATION.md) for the executed test and build output.
+
+## 10. Paired-save binding attempt (batch 2)
+
+A second archive (`Pes saves.zip`, SHA-256
+`7b49615a5066d7e8f23eb6bb292e139ff8b6ead99c3c84c21b113563feb3ef04`) supplied two saves per
+game and mode, with the exact before/after values for four fields. It was obtained from Dropbox
+after the MediaFire copy reported `ready: no`; the checksums match, so both links serve the same
+file.
+
+Tools written for the attempt, all under `audit/`:
+
+| Tool | Purpose |
+| --- | --- |
+| `bind_pairs.py` | same-offset binding over u8…u64 (LE/BE), u24, f32/f64 and ×1…×10000 scales |
+| `pair_probe.py` | context-anchored binding with a plaintext (entropy) filter |
+| `pair_align.py` | block-level alignment, for saves that drifted |
+| `hash_join.py` | two-sided hash join on the leading context, so a shifted field is still found |
+| `decompress_chunks.py` | walks the 18-chunk zlib tail and writes the inflated 4,718,592-byte payload |
+
+Findings:
+
+1. **The roster is compressed.** Every save ends in 18 independent zlib streams of 262,144 bytes
+each; the inflated payload contains 17,704 player names in plain text. Attributes therefore live
+in the payload, not in the plaintext record area. This is a format fact, recorded in
+[SAVE_FORMAT.md](SAVE_FORMAT.md#chunked-zlib-tail-where-the-roster-actually-lives); it does not
+by itself expose an attribute offset.
+2. **Neither ML budget is stored as a number.** Both values are absent from the plaintext area and
+from the inflated payload under every encoding and scale tried. They are derived or encoded.
+3. **Swerve 2017** has exactly one plaintext 84 → 85 (`0x9BA683`), which is the last sample of a
+deviation curve, not an attribute column, and has no counterpart in the inflated payload.
+4. **Swerve 2018** and **Focus points** remain ambiguous (39 and thousands of candidates
+respectively).
+
+Conclusion: the paired saves did **not** bind these fields, and nothing was wired into the
+engine on the strength of them. The attribute/budget/BAL editors stay `UNSUPPORTED`. The pairs
+were captured after playing, so the noise floor (12,015–317,133 differing ranges per pair, plus
+an inserted 632-byte staff record and 520-byte team record) is far above what a ±1 attribute
+change can be separated from.

@@ -19,3 +19,7 @@ tools/
 fixtures/raw/
 fixtures/x17/
 fixtures/x18/
+
+# Python bytecode from the audit scripts
+__pycache__/
+*.pyc

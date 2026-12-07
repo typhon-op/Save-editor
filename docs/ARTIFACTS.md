@@ -1,3 +1,24 @@
+# Artifacts — v1.5.0
+
+## v1.5.0 build outputs (local)
+
+Built in this environment with JDK 17.0.21 + Android SDK 34. Not uploaded to a sharing host
+here; the files are at the paths below.
+
+| Variant | Path | Size | SHA-256 |
+| --- | --- | --- | --- |
+| debug | `app/build/outputs/apk/debug/app-debug.apk` | 8 795 859 B | `d6b4f56f6da0556ebf53e5bf9b6fdbf5e91027b65a49e745724c771fcecdb25c` |
+| release (signed with the project keystore) | `app/build/outputs/apk/release/app-release.apk` | 1 397 846 B | `01b6bf9d3c7ada1c58ebae217318369a3e8571f8f469e70218f1d59df4618efe` |
+| releaseUnsigned | `app/build/outputs/apk/releaseUnsigned/app-releaseUnsigned-unsigned.apk` | 1 389 678 B | `6fe556f2064bd2760eb32268fc9e37b237864e9733871464fccddb48c155e124` |
+
+Package `com.typhon.peseditor` (debug suffix `.debug`), versionName 1.5.0, versionCode 7,
+minSdk 24, targetSdk 34.
+
+v1.4.0 (versionCode 6) remains the previous working build; it is still in Git history and its
+published APK link below is unchanged.
+
+---
+
 # Artifacts — v1.4.0
 
 ## Unsigned release APK

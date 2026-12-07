@@ -6,11 +6,38 @@ libraries.
 
 ```
 Package        com.typhon.peseditor
-Version        1.4.0 (versionCode 6)
+Version        1.5.0 (versionCode 7)
 Min Android    7.0 / API 24
 Target         API 34
 Architecture   Universal, no NDK, no lib/ directory in the APK
 ```
+
+## 1.5.0 — save-engine audit, and the table is staff, not players
+
+The engine was audited against the two real backups byte by byte. Full evidence in
+[docs/AUDIT.md](docs/AUDIT.md). The headline result is a correction, not a feature:
+
+- The 632-byte table the app called the "Master League player database" is the **club
+  staff/management table**. Club record `+0x1FC` stores a staff id that resolves into that
+  table for **497 of 498** (PES 2017) and **502 of 503** (PES 2018) clubs, and the entries are
+  real managers: `LIVERPOOL FC` → `J. KLOPP`, `FC BARCELONA` → `LUIS ENRIQUE`,
+  `SL BENFICA` → `RUI VITÓRIA`. This plaintext table holds no playable player: the roster is in
+  the save's compressed tail instead (see the 1.5.0 notes below and
+  [docs/SAVE_FORMAT.md](docs/SAVE_FORMAT.md#chunked-zlib-tail-where-the-roster-actually-lives)).
+- **Fixed:** every record reported the id `0x32323232`, because the id was read from the
+  record signature at `+0`. The real id is the u32 BE at `+0x10` and is now decoded and
+  verified unique.
+- **Fixed:** the table scanner advanced a whole record run after each candidate, so a false
+  signature match could hide the real table start and report a wrong base and a short count.
+- **Added:** verified staff ↔ club association (`staffFor` / `clubOf`) and a documented
+  `+0x1FC` field, replacing the old roster layout that never existed in this format.
+- **Added:** a short or missing staff table now warns instead of passing as a complete save,
+  and truncated payloads are refused at the right layer.
+
+Counts are confirmed unchanged and exact: **498 / 503 clubs**, **651 / 601 staff records**,
+**535 / 510 named** (ML), **533 / 508 named** (BAL). Attributes, budgets and BAL development
+values remain **unsupported**: they cannot be tied to a byte range from these files, and this
+milestone did not invent offsets for them.
 
 ## 1.4.0 — two separate career editors
 
@@ -64,12 +91,13 @@ Confirmed on the two supplied real backups. Full evidence in
 | Header | `0x00` | u32 LE save type · u32 BE `0x50` · u32 BE declared size · u32 BE `10000` |
 | Version | `0x20` | u32 LE `25` = PES 2017, `67`/`80`/`81` = PES 2018 |
 | Integrity block | `0x30` | 32 opaque bytes — never rewritten |
-| Team table | `0x50` | stride `0x520`: 4-byte key, 46-byte name at `+0x04`, short name at `+0x4A` |
-| Player table | 2017 `0xD08D0` · 2018 `0xC0890` | stride `632`: signature `32 32 32 32 02 02`, 46-byte name at `+0x14` |
+| Team table | `0x50` | stride `0x520`: 4-byte key, 46-byte name at `+0x04`, short name at `+0x4A`, staff id at `+0x1FC` |
+| Staff table | 2017 `0xD08D0` · 2018 `0xC0890` | stride `632`: signature `32 32 32 32 02 02`, id at `+0x10`, 46-byte name at `+0x14` |
 
-Counts: PES 2017 = 498 teams / 651 player records (535 named). PES 2018 = 503 teams / 601
-player records (510 named). The player table is located structurally (longest run of records
-carrying the signature and a NUL-padded name field), never by a hard-coded offset.
+Counts: PES 2017 = 498 teams / 651 staff records (535 named). PES 2018 = 503 teams / 601
+staff records (510 named). The staff table is located structurally (longest run of records
+carrying the signature and a NUL-padded name field), never by a hard-coded offset. A club's
+staff entry is resolved from the id stored at club `+0x1FC`, never from the array index.
 
 ## What is editable — and what is not
 
@@ -77,11 +105,12 @@ carrying the signature and a NUL-padded name field), never by a hard-coded offse
 | --- | --- | --- |
 | Team name (46 bytes, `record+0x04`) | **EDITABLE** | real save, export → re-import → re-read |
 | Team short name (6 bytes, `record+0x4A`) | **EDITABLE** | real save, round trip |
-| Player name (46 bytes, `record+0x14`) | **EDITABLE** | real save, round trip |
+| Staff/manager name (46 bytes, `record+0x14`) | **EDITABLE** | real save, round trip |
+| Staff ↔ club association (`club+0x1FC` id) | **VERIFIED** | 497/497 and 502/502 ids resolve; Klopp / Luis Enrique / Rui Vitória spot checks |
 | Master League manager name (ML-only record pair) | **EDITABLE** | ML backups only; same slots unnamed in the BAL backups |
 | Master League main balance (PES 2017) / Transfer + Salary budget (PES 2018) | **NOT VERIFIED** | no byte range could be established from one sample |
 | Followers | **NOT VERIFIED** | not found; needs a paired save |
-| Player attributes (shooting/passing/…) | **NOT VERIFIED** | no attribute column could be tied to a named value |
+| Player attributes (shooting/passing/…) | **UNSUPPORTED** | the roster sits inside the 18-chunk zlib tail, which the engine does not inflate; no attribute column is bound |
 | BAL training, focus, trust, skills, playing styles | **NOT VERIFIED** | see above |
 | System data | **UNSUPPORTED** | settings only, no tables |
 
@@ -103,7 +132,7 @@ the first edit.
 
 ## Tests
 
-`./gradlew :app:testDebugUnitTest` — **74 tests, 0 failures, 0 skipped**:
+`./gradlew :app:testDebugUnitTest` — **87 tests, 0 failures, 0 skipped**:
 
 - `RealSaveEditorTest` (17) — the two real backups: 498/503 teams, 651/601 player records,
   known real names, the player table base, the manager pair, a player/team/manager edit that
@@ -112,6 +141,11 @@ the first edit.
 - `CareerSeparationTest` (5) — four independent slots, ML edits never reaching BAL, both games
   coexisting, search totals preserved, and an export of one mode leaving the other package
   byte-identical.
+- `FixtureStructureTest` (13) — the audit findings, on the real backups: the staff↔club id
+  binding (497/497 and 502/502), the real record id at `+0x10`, the four contexts detected
+  independently, a full import → edit → export → re-import cycle for **each** of the four
+  contexts with a byte check and the `0x30` block preserved, and rejection of truncated or
+  damaged payloads.
 - `RealBackupFixtureTest` (4), `CareerFixtureTest` (3) — the same archives at the career layer.
 - `NativeImportTest` (14), `CareerEditingTest` (11), `CareerFollowersTest` (3),
   `SavePipelineTest` (9), `SessionRoundTripTest` (3), `PesLayoutTest` (5) — format, router,
@@ -134,8 +168,13 @@ The APK is deliberately **unsigned** (no `META-INF/*.SF`, `apksigner verify` rep
   covered only by source review and the JVM engine tests, not by a UI test.
 - **No console/in-game test.** An edited save has not been loaded by the game itself.
 - **Attributes, money and Followers are not decoded** and are shown with honest statuses.
-  Establishing them needs paired saves: a baseline, then the same career after changing one
-  value in the game, imported and diffed.
+  The career save *does* carry the roster, but inside an 18-chunk zlib stream that inflates to
+  4,718,592 bytes and that the engine never opens; the plaintext staff table is all it reads.
+  Two paired saves were diffed and none of the four target fields could be bound (see
+  [docs/AUDIT.md](docs/AUDIT.md) §10), so a clean pair — edit only, no match played — is still
+  needed before those editors can exist.
+- **UI wording lags the audit**: screens still say "Player database" for the staff table. The
+  model, the import notes and these docs say staff; renaming the labels is the next change.
 - **System data** (`0x10`) is recognised but holds settings only.
 - **Xbox 360 STFS containers** are still read by the separate container path, but native-port
   directory packages are the priority and the only format verified against real fixtures here.

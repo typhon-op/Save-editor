@@ -3,6 +3,84 @@
 Everything below was produced by running the commands on this source tree. Nothing is a
 claim about behaviour that was not observed.
 
+## v1.5.0 — 2026-12-07
+
+Environment: Corretto OpenJDK 17.0.21, Gradle 8.7, Android SDK platform 34 and build-tools
+34.0.0, on a 4 GB Linux container. Both real backup archives were present, so **no fixture test
+was skipped**.
+
+```
+./gradlew :app:testDebugUnitTest
+BUILD SUCCESSFUL
+
+CareerEditingTest          tests= 11  failures=0  skipped=0
+CareerFixtureTest          tests=  3  failures=0  skipped=0
+CareerFollowersTest        tests=  3  failures=0  skipped=0
+CareerSeparationTest       tests=  5  failures=0  skipped=0
+FixtureStructureTest       tests= 13  failures=0  skipped=0   <- new in 1.5.0
+NativeImportTest           tests= 14  failures=0  skipped=0
+PesLayoutTest              tests=  5  failures=0  skipped=0
+RealBackupFixtureTest      tests=  4  failures=0  skipped=0
+RealSaveEditorTest         tests= 17  failures=0  skipped=0
+SavePipelineTest           tests=  9  failures=0  skipped=0
+SessionRoundTripTest       tests=  3  failures=0  skipped=0
+                                  total= 87  failures=0  skipped=0
+```
+
+### `FixtureStructureTest` — the audit findings, on the real archives
+
+| Test | Result |
+| --- | --- |
+| `staff table is bound to the club that names it` | **PASS** — LIVERPOOL FC→KLOPP, FC BARCELONA→ENRIQUE, SL BENFICA→VIT(ÓRIA), both games, both directions |
+| `every staff reference in both games resolves` | **PASS** — 497/497 (2017), 502/502 (2018) non-sentinel ids resolve |
+| `record id is the stored id, not the record signature` | **PASS** — every named record's id equals the u32 at `+0x10`; ids unique |
+| `all four contexts complete import edit export and re-import` | **PASS** — 4/4 contexts: import → detect → decode → edit club name → export → re-import → value re-read, `0x30` block preserved, **0 bytes changed outside the edited field**, imported buffer unmutated |
+| `all four contexts are detected independently` | **PASS** — types 0x0A/0x0B/0x10 and markers 25/80/81/67 |
+| `become a legend edit survives export and re-import` | **PASS** — PES 2018 BAL, club + staff name, 0 collaterals |
+| `staff edit in master league leaves every other club untouched` | **PASS** — every changed byte inside the 46-byte name field |
+| `a name edit can never change the record length` | **PASS** — over-long names refused, payload size unchanged |
+| `truncated payloads are rejected with a reason` | **PASS** — < 0x570 refused by the probe; header-valid but cut tables refused or warned |
+| `a short staff table is reported instead of silently accepted` | **PASS** — 20 records → warning note, clubs still decode |
+| `a broken header is rejected instead of half-decoded` | **PASS** — wrong header tag and unknown version both rejected |
+| `system data is never treated as a career save` | **PASS** — SYSTEM exposes no career mode |
+| `staff table survives in both career contexts but the manager pair does not` | **PASS** — BAL has staff, no ML manager pair |
+
+### APK builds
+
+```
+./gradlew :app:assembleDebug          BUILD SUCCESSFUL
+./gradlew :app:assembleRelease        BUILD SUCCESSFUL
+./gradlew :app:assembleReleaseUnsigned BUILD SUCCESSFUL
+```
+
+| Variant | File | Size | SHA-256 | Badging |
+| --- | --- | --- | --- | --- |
+| debug | `app/build/outputs/apk/debug/app-debug.apk` | 8 795 859 B | `d6b4f56f6da0556ebf53e5bf9b6fdbf5e91027b65a49e745724c771fcecdb25c` | `com.typhon.peseditor.debug`, versionCode 7, 1.5.0-debug, sdk 24, target 34 |
+| release | `app/build/outputs/apk/release/app-release.apk` | 1 397 846 B | `01b6bf9d3c7ada1c58ebae217318369a3e8571f8f469e70218f1d59df4618efe` | `com.typhon.peseditor`, versionCode 7, 1.5.0 |
+| releaseUnsigned | `app/build/outputs/apk/releaseUnsigned/app-releaseUnsigned-unsigned.apk` | 1 389 678 B | `6fe556f2064bd2760eb32268fc9e37b237864e9733871464fccddb48c155e124` | `com.typhon.peseditor`, versionCode 7, 1.5.0-unsigned |
+
+Application version: **1.5.0, versionCode 7**.
+
+### Build-host note (a real obstacle, resolved)
+
+The first release attempt had the Gradle daemon killed during `minifyReleaseWithR8`: this host
+has 4 GB of RAM, and a leftover Kotlin compile daemon held 1.5 GB while the Gradle daemon held
+2.6 GB. Stopping that daemon and running R8 with a 2.4 GB heap and in-process Kotlin compilation
+built all three APKs. The unit-test heap in `app/build.gradle.kts` was lowered from 3 GB to
+1536 MB for the same reason; the largest fixture is 12 MB, so this changes no test behaviour.
+
+### Not verified in 1.5.0
+
+- The APKs were **not installed or launched** — no device or emulator exists in this container.
+- An edited save was **not loaded by the game** (needs the Android port on a device). The `0x30`
+  integrity block is preserved byte-for-byte, but whether the game validates it is unknown.
+- The APKs were **not uploaded** to a sharing host in this environment; the paths and hashes
+  above are the local build outputs.
+
+---
+
+# Earlier reports
+
 ## Automated tests
 
 ```
