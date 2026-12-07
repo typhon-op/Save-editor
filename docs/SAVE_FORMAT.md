@@ -154,3 +154,41 @@ instead of requiring the user to calibrate.
   byte changed outside the edited ranges.
 - An untouched career export is byte-identical.
 - A backup of the untouched original is written before the first career edit.
+
+## Master League Followers — what was established, and what is missing
+
+Goal: locate the Master League club's follower count (distinct from club popularity, supporters
+and stadium attendance) as its own numeric field.
+
+### Evidence gathered
+
+| Probe | PES 2017 ML | PES 2018 ML |
+| --- | --- | --- |
+| Text search for `follower` (ASCII + UTF-16, case-insensitive) | no hit | no hit |
+| Text search for `popularity` / `attendance` / `supporters` | no hit | no hit |
+| Per-team u32 scan inside the 0x520-byte team record (`+0x00 … +0x520`, 498 / 503 teams) | no table; candidate slots at `+0xF8 … +0x120` max out at 65535 (16-bit roster-like) | same shape, max 65535 |
+| Long monotonic u32 runs anywhere in the payload (follower counts cluster) | none | none |
+| Android port `libpes17.so` (recompiled title code) strings/symbols | stripped (`.dynsym` only), no follower/save symbols | stripped, no follower/save symbols |
+| Supplied reference recomp repos (`pes2017-recomp`, `pes2018-recomp`) | runtime port (kernel/GPU/content), no save-layout code | same |
+
+### Conclusion
+
+The followers value **cannot be identified from one save per game**, and the two saves supplied
+are different careers (PES 2017 `ARSENAL FC`, PES 2018 `LONDON FC`), so they cannot be diffed
+against each other either. An offset written into the app without this evidence would be a guess,
+so none is shipped.
+
+### What would identify it (one change, both games independently)
+
+1. In the game, note the current follower count for the ML club.
+2. Back up saves (port *Back up saves*) → baseline archive.
+3. Change **only** the follower count (play/advance until it moves), changing nothing else.
+4. Back up again → changed archive.
+5. Import both in the app → Calibration → baseline + changed → **Analyse pair** → bind the single
+   aligned u32 that differs as **Followers**.
+
+Repeat per game and per save family (new career, promoted club, different season); the role is
+per-profile, so PES 2017 and PES 2018 never share a binding.
+
+Until then the Followers section is present, honest and inert: it states that the field is not
+established and disables writing.

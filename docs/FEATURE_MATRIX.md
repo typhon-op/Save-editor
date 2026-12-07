@@ -84,6 +84,8 @@ Calibrated = enabled only after a controlled baseline/changed comparison.
 | Become a Legend career player named from `data.inf` | Verified on both real backups |
 | Career player record resolved in the player table | Implemented; the two supplied BL saves contain no name match, so the row stays empty there |
 | Numeric career field with bounds, +/−, presets, original vs modified | Calibrated |
+| **Master League Followers section** (dedicated panel, both games) | Calibrated — no built-in offset; the panel states plainly that nothing is shown until a followers field is bound |
+| Followers read → validate → edit → export → re-import → readback | Verified on both real ML payloads (`CareerFollowersTest`), with only the field's 4 bytes changing |
 | Nine training categories with progress bars | Calibrated (0–6 bounds are a proposal, shown with the observed values) |
 | Focus points, manager's trust | Calibrated |
 | Skills and playing styles | Not implemented — bit maps not established |

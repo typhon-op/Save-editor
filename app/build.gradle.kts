@@ -11,8 +11,8 @@ android {
         applicationId = "com.typhon.peseditor"
         minSdk = 24
         targetSdk = 34
-        versionCode = 3
-        versionName = "1.2.0"
+        versionCode = 4
+        versionName = "1.2.1"
 
         // Pure Kotlin: no NDK, no native libraries. The generated APK therefore runs on
         // any ARMv8.0-A (and ARMv7) Android device without ARMv8.2/LSE requirements.
@@ -40,6 +40,15 @@ android {
         debug {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
+        }
+        // A second release variant that is byte-for-byte the release build minus the signature.
+        // It leaves the normal `release` configuration untouched and produces
+        // app-releaseUnsigned.apk, which is never signed by the build.
+        create("releaseUnsigned") {
+            initWith(getByName("release"))
+            signingConfig = null
+            matchingFallbacks += listOf("release")
+            versionNameSuffix = "-unsigned"
         }
     }
 

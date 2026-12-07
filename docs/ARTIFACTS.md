@@ -1,3 +1,26 @@
+# Release artifacts — v1.2.1
+
+## v1.2.1 — unsigned release APK
+
+| Build | Variant | Package | Version | Size | SHA-256 | MD5 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Unsigned release | `releaseUnsigned` | `com.typhon.peseditor` | 4 / 1.2.1-unsigned | 1 381 286 B | `6133318c9abbc6499833d34f30a6cb1f85f911dd5995324c7b41f2b624da31cf` | `fffddfb17a4a1240983afd04d6260034` |
+
+Built with `./gradlew :app:assembleReleaseUnsigned` (same R8 minify/resource shrink as
+`release`, `signingConfig = null`). The normal `release` signing configuration was not modified.
+
+Unsigned evidence:
+
+- `apksigner verify --verbose --print-certs` → exit 1, `DOES NOT VERIFY`,
+  `ERROR: Missing META-INF/MANIFEST.MF`
+- APK contents → no `META-INF/*.RSA|*.DSA|*.EC|*.SF` and no `MANIFEST.MF`
+- `aapt2 dump badging` → `com.typhon.peseditor`, versionCode 4, versionName 1.2.1-unsigned,
+  minSdk 24, targetSdk 34
+- no `lib/` directory (pure Kotlin, ARMv8.0-A safe)
+- 52/52 JVM tests passing on this commit
+
+---
+
 # Release artifacts — v1.2.0
 
 Source commit: see the commit that adds this file (branch `freebuff/9adeeb71d00d13116db0dace`,

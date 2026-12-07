@@ -16,8 +16,20 @@ com.typhon.peseditor.NativeImportTest          tests= 14  failures= 0
 com.typhon.peseditor.RealBackupFixtureTest     tests=  4  failures= 0
 com.typhon.peseditor.CareerEditingTest         tests= 11  failures= 0
 com.typhon.peseditor.CareerFixtureTest         tests=  3  failures= 0
-                                            total= 49  failures= 0
+com.typhon.peseditor.CareerFollowersTest       tests=  3  failures= 0
+                                            total= 52  failures= 0
 ```
+
+### `CareerFollowersTest` — Master League Followers, one test per game
+
+Runs twice, independently, on the real PES 2017 and PES 2018 Master League payloads. For each
+game it: identifies the game from the payload header, binds the followers role to a slot handed
+back by the controlled-comparison diff, reads the original value, edits it to 4 321 000, refuses
+-1 and 100 000 001 instead of clamping, exports and verifies the payload, asserts that **no byte
+outside the 4-byte field changed** (and that the `0x30` integrity block is untouched), rebuilds
+the archive, re-imports it and reads the new value back, then checks undo and revert-all restore
+the original bytes exactly. A third test asserts that an un-calibrated profile exposes no
+followers control at all (so the UI cannot show a fabricated value).
 
 ### `NativeImportTest` — the multi-format router
 

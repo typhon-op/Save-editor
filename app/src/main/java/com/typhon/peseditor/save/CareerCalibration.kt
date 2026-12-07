@@ -230,6 +230,20 @@ object CareerCalibration {
             "ml.salaryBudget", "Salary budget", CareerMode.MASTER_LEAGUE, CareerGroup.FINANCE,
             CareerFieldKind.U32, 4, 0, 99_999_999_900L
         ),
+
+        /**
+         * The Master League club's follower count.
+         *
+         * Deliberately has no built-in offset: the two supplied ML saves contain no per-team
+         * follower table (a per-team scan of every aligned u32 inside the 0x520-byte team
+         * record yields only 16-bit roster values, max 65535) and no text, so the value can
+         * only be pinpointed by changing it in the game and diffing the two saves. The upper
+         * bound is a safety limit for the control, not the game's own limit.
+         */
+        ML_FOLLOWERS(
+            "ml.followers", "Followers", CareerMode.MASTER_LEAGUE, CareerGroup.FOLLOWERS,
+            CareerFieldKind.U32, 4, 0, 100_000_000L
+        ),
         BAL_PLAYER_NAME(
             "bal.playerName", "Career player name", CareerMode.BECOME_A_LEGEND, CareerGroup.IDENTITY,
             CareerFieldKind.TEXT, 46, 0, 0

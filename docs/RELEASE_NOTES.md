@@ -1,3 +1,42 @@
+# TYphon Lhoucine — PES 2017/2018 Save Editor — v1.2.1
+
+Android 7.0+ (API 24), landscape, offline, universal (no native code).
+
+## v1.2.1 — Master League Followers
+
+### What was added
+
+- **A Followers section on the Master League screen of both games**, sitting above the field
+  list. It shows the club's follower count with the same engine as every other career field:
+  original vs modified value, a bounded numeric control with +/−, presets, apply, undo,
+  revert-field, revert-all, automatic backup before the first change, export with binary
+  verification and a re-import readback.
+- `ML_FOLLOWERS` is a first-class calibration role (Master League only, u32, 0 – 100 000 000),
+  so a followers field can be bound per save family from the existing calibration workbench
+  (Baseline + changed save → Analyse pair → Bind as Followers).
+- **No built-in offset is shipped.** The supplied ML saves contain no per-team follower table:
+  every aligned u32 inside the 0x520-byte team record was scanned and the per-team values top
+  out at 65535 (roster-like 16-bit data), the payloads contain no text naming followers, and
+  the two Android ports' `libpes17.so` are stripped and carry no follower/save-layout symbols.
+  So until a followers field is bound for a save, the section says so explicitly and shows no
+  number rather than a guess.
+
+### Why it is not pre-bound
+
+Followers is a single value in a 11–12 MB payload with no text anchor and no per-team table, so
+it can only be pinpointed by a controlled comparison: save a baseline, change **only** the
+followers in-game, save again, then bind the diff. `docs/SAVE_FORMAT.md` records the evidence and
+what is still missing.
+
+### Also in this release
+
+- New `releaseUnsigned` Gradle variant: the release build with `signingConfig = null` for
+  third-party re-signing. The normal `release` configuration is untouched.
+- Tests: 52/52 JVM tests pass, including `CareerFollowersTest` (one round-trip test per game on
+  the real backups) and the existing career, import and layout suites.
+
+---
+
 # TYphon Lhoucine — PES 2017/2018 Save Editor — v1.2.0
 
 Android 7.0+ (API 24), landscape, offline, universal (no native code).

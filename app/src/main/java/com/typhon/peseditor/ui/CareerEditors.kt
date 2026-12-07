@@ -83,6 +83,10 @@ fun CareerWorkspace(
                     accent
                 )
                 Spacer(Modifier.height(8.dp))
+                if (mode == CareerMode.MASTER_LEAGUE) {
+                    FollowersSection(state, accent)
+                    Spacer(Modifier.height(10.dp))
+                }
                 if (profile.fields.isEmpty()) {
                     EmptyState(
                         "No career field bound yet",
@@ -178,6 +182,90 @@ private fun CareerHeaderPanel(
                 enabled = state.careerEditor?.canUndo == true
             )
             NeonButton("Revert all", { state.revertAll() }, accent = Cyber.Magenta)
+        }
+    }
+}
+
+/**
+ * Master League Followers section.
+ *
+ * The control appears once a followers field is bound for this game/mode by the calibration
+ * workbench. Until then the section states exactly what is missing instead of showing a
+ * number that would be a guess.
+ */
+@Composable
+private fun FollowersSection(state: EditorState, accent: Color) {
+    val followers = state.careerState("ml.followers")
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(Cyber.PanelHigh.copy(alpha = 0.55f))
+            .border(
+                1.dp,
+                if (followers != null) accent.copy(alpha = 0.55f) else Cyber.Border,
+                RoundedCornerShape(10.dp)
+            )
+            .padding(10.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "FOLLOWERS",
+                style = MaterialTheme.typography.labelMedium.copy(
+                    letterSpacing = 1.5.sp,
+                    fontWeight = FontWeight.Bold
+                ),
+                color = if (followers != null) accent else Cyber.TextMuted,
+                modifier = Modifier.weight(1f)
+            )
+            if (followers != null) {
+                ConfidenceBadge(FieldConfidence.VERIFIED, accent)
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    "0x%X".format(followers.field.offset),
+                    style = NumberStyle.copy(fontSize = 9.sp),
+                    color = Cyber.TextFaint
+                )
+            } else {
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(Cyber.Magenta.copy(alpha = 0.15f))
+                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        "NOT BOUND",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 7.sp, fontWeight = FontWeight.Bold),
+                        color = Cyber.Magenta
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        if (followers != null) {
+            Text(
+                "Club followers for this Master League career. The offset was established by a " +
+                    "controlled baseline/changed comparison for this save family.",
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
+                color = Cyber.TextFaint
+            )
+            Spacer(Modifier.height(6.dp))
+            NumberCareerField(state, followers, accent)
+        } else {
+            Text(
+                "The followers field is not established for this save yet, so no value is shown " +
+                    "and nothing can be written. The supplied ML saves contain no per-team follower " +
+                    "table and no text naming it, so it cannot be identified from one save.",
+                style = MaterialTheme.typography.bodySmall,
+                color = Cyber.TextMuted
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "To enable it: save a baseline, change only the follower count in the game, save " +
+                    "again, import both, then use Calibration \u2192 Analyse pair \u2192 Bind as Followers.",
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
+                color = Cyber.TextFaint
+            )
         }
     }
 }

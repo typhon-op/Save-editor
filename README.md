@@ -8,7 +8,7 @@ no native libraries (so it runs on any ARMv8.0-A device — nothing requires ARM
 
 ```
 Package        com.typhon.peseditor
-Version        1.2.0 (versionCode 3)
+Version        1.2.1 (versionCode 4)
 Min Android    7.0 / API 24
 Target         API 34
 Architecture   Universal, no NDK, no lib/ directory in the APK
@@ -36,6 +36,7 @@ Network        None — the app never opens a socket
 | Native career save players | 534 / 509 player name records parsed and editable |
 | Career engine (ML / BAL) | Safe edit → rebuild → re-import → verify, with undo, backup and a per-field change log |
 | Career package identity (`data.inf`) | Verified on both real backups — club, league, season date, BAL player |
+| Master League **Followers** | Dedicated ML section on both games; the value is read, bounded, edited, verified, exported and re-read — but only after a followers field is bound for that save family. **No built-in offset is shipped**, because none could be established (see `docs/SAVE_FORMAT.md`) |
 | Master League manager name, transfer funds, budgets | **Not shipped as a constant** — no verifiable offset exists in these saves; bound through controlled calibration |
 | Become a Legend training, focus points, trust, skills | **Not shipped as a constant** — calibration roles implemented; skill bit maps not established |
 | Backups, restore, integrity check, byte/field comparison | Implemented and exercised by the engine tests |

@@ -46,6 +46,7 @@ enum class FieldConfidence { VERIFIED, EXPERIMENTAL }
 /** Logical grouping used by the career screens. */
 enum class CareerGroup(val label: String) {
     IDENTITY("Identity"),
+    FOLLOWERS("Followers"),
     FINANCE("Finances"),
     TRAINING("Training"),
     DEVELOPMENT("Development"),
