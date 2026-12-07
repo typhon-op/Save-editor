@@ -1,6 +1,6 @@
 # Release artifacts — v1.1.0
 
-Source commit: `83f6de5` (branch `main`; the import engine landed in `20519c2`, followed by
+Source commit: `b4937e4` (branch `main`; the import engine landed in `20519c2`, followed by
 the library-label fix and the artifact docs),
 [typhon-op/Save-editor](https://github.com/typhon-op/Save-editor))
 Build: `./gradlew :app:assembleRelease` / `:app:assembleDebug` from that commit.
@@ -34,7 +34,7 @@ Package ids: `com.typhon.peseditor` (release, versionCode 2 / v1.1.0) and
 ## Rebuild it yourself
 
 ```bash
-git checkout 83f6de5
+git checkout b4937e4
 export JAVA_HOME=/path/to/jdk-17 ANDROID_HOME=/path/to/android-sdk
 ./gradlew :app:testDebugUnitTest :app:assembleRelease
 ```
