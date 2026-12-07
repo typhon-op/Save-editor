@@ -157,6 +157,8 @@ private archives are absent.
 ## Downloads
 
 Unsigned release APK, SHA-256 and the verified links: [docs/ARTIFACTS.md](docs/ARTIFACTS.md).
+Every document, source group, test suite, audit tool, input fixture hash and build output:
+[docs/REGISTRY.md](docs/REGISTRY.md).
 The APK is deliberately **unsigned** (no `META-INF/*.SF`, `apksigner verify` reports
 `Missing META-INF/MANIFEST.MF`).
 
