@@ -113,6 +113,11 @@ each other.
 
 Details in [docs/VERIFICATION.md](docs/VERIFICATION.md).
 
+## Downloads
+
+Release and debug APKs, SHA-256 sums and the verified Gofile links:
+[docs/ARTIFACTS.md](docs/ARTIFACTS.md).
+
 ## Feature matrix and release notes
 
 - [docs/FEATURE_MATRIX.md](docs/FEATURE_MATRIX.md)
