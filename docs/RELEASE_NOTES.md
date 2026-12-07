@@ -1,3 +1,97 @@
+# TYphon Lhoucine — PES 2017/2018 Save Editor — v1.2.0
+
+Android 7.0+ (API 24), landscape, offline, universal (no native code).
+
+## What this release adds
+
+The v1.1.0 release could import a career backup and rename teams and players, but the Master
+League and Become a Legend screens held no real career data — the BAL screen said "Pick your
+legend" and the ML club panel was empty. This release builds the career layer on top of the
+verified format.
+
+### Career workspace
+
+- Both career modes open on the **actual package**: the Master League screen shows the career
+  club, its league and the season date read from the package's `data.inf`; the Become a Legend
+  screen shows the career player named there (`S. AGÜERO` in the supplied PES 2017 save,
+  `MAN BLUE / English League`). No more empty panels.
+- The screen now routes by career mode, so an ML package can never apply to BAL data or the
+  reverse; switching packages rebuilds the career context.
+
+### Field engine (safe by construction)
+
+- Every editable field carries its byte offset, type, width, endianness, range, dependencies and
+  a confidence level. Only bytes owned by an edited field are ever written.
+- Text fields enforce the real byte width; numbers enforce min/max and refuse out-of-range input
+  instead of silently clamping. Controls: numeric input, +/−, money presets, original vs modified
+  comparison, progress bars for the nine training categories.
+- **Experimental** fields stay locked until the user explicitly enables experimental editing.
+- Undo, revert-field, revert-all, and an automatic backup of the untouched original before the
+  first career modification.
+- Export writes to a temporary payload, rebuilds the archive, re-imports it, re-reads every edited
+  field and rejects the export if any byte outside the edited ranges moved. The opaque 32-byte
+  block at `0x30` is preserved and checked.
+
+### Controlled calibration (the honest path to manager/funds/training)
+
+A single save cannot identify a numeric career field: the payload holds no manager-name text at
+all, and money values occur thousands of times. So this release ships the mechanism the platform
+requires — **controlled comparison**:
+
+1. Import a baseline save.
+2. Change one value in the game and save again; import that save too.
+3. The app diffs the two payloads, lists every changed region with its aligned type and the
+   before/after value, and rejects pairs from different games, modes or sizes.
+4. Bind a region to a role: Manager name, Transfer funds, Salary budget, Training run, Focus
+   points, Manager's trust, Career player name, Overall rating.
+
+The bound offset comes from the diff, never from a constant, and is stored per game/mode. From
+then on the field is a normal verified control with all the validation above. Roles exist for
+PES 2017 and PES 2018, ML and BAL.
+
+### What is deliberately not shipped as a fixed offset
+
+- **Manager name** — the payloads contain no manager/coach text (verified by a full string
+  census), so writing one at a guessed offset would corrupt neighbouring data.
+- **Transfer funds, salary/transfer budget, nine training categories, focus points, manager's
+  trust** — numeric tables, unidentifiable from one save.
+- **Skills and playing styles** — the bit maps were not established, so no toggles were invented.
+
+These become built-in fields as soon as a controlled pair is supplied; `docs/SAVE_FORMAT.md` lists
+exactly which pairs are needed.
+
+## Verified against the two supplied backups
+
+| | PES 2017 | PES 2018 |
+| --- | --- | --- |
+| ML package description | ARSENAL FC / English League / 01/08/2016 | LONDON FC / English League |
+| BAL package description | S. AGÜERO · MAN BLUE | player named in `data.inf` |
+| Team table | 498 teams @ 0x50, stride 0x520 | 503 teams |
+| Calibration on the real payload | PASS | PASS |
+| Career export on the real payload | PASS — ≤ 4 bytes changed, integrity block intact | PASS |
+| 49 JVM tests | all passing | all passing |
+
+## Not verified
+
+- No Android device or emulator was available: the app was compiled and the APKs inspected, but
+  not launched; the SAF picker and the UI were not exercised interactively.
+- No edited save was loaded back into the PES 2017/2018 port, so in-game acceptance is not
+  claimed. The `0x30` integrity block is preserved unchanged, but its derivation is still unknown.
+
+## Artifacts
+
+| File | Size | SHA-256 |
+| --- | --- | --- |
+| `app-release.apk` (`com.typhon.peseditor`, signed) | 1 388 034 B | `760d69956c55575da003a3c8329ea9d62d16271df866ee9beff15343acc366bb` |
+| `app-debug.apk` (`com.typhon.peseditor.debug`) | 8 680 831 B | `ca3ed2512d074e7c4d57239358839840bb1d48af2296894493dcb1db20737311` |
+
+Downloads: release https://gofile.io/d/0xeqaYpv · debug https://gofile.io/d/Rq8kqCnM
+
+Signature: self-signed, `CN=TYphon Lhoucine` (key committed as `app/keystore/typhon-release.jks`
+so updates install over each other).
+
+---
+
 # TYphon Lhoucine — PES 2017/2018 Save Editor — v1.1.0
 
 Android 7.0+ (API 24), landscape, offline, universal (no native code).

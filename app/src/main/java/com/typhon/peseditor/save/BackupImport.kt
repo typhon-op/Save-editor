@@ -35,7 +35,8 @@ class NativePackage(
     val description: String,
     val displayName: String,
     val backupCopy: Boolean,
-    val nested: Boolean
+    val nested: Boolean,
+    val infBytes: ByteArray? = null
 ) {
     val saveType: NativeSaveType get() = save.saveType
     val game: GameProfile? get() = save.game
@@ -112,7 +113,7 @@ class NativeEditSession(val backup: NativeBackup, val pkg: NativePackage) {
     }
 
     /** Full round trip: rebuild -> re-import the produced archive -> compare every edited field. */
-    fun verify(exported: ByteArray): NativeVerification {
+    fun verify(exported: ByteArray, extraRanges: List<IntRange> = emptyList()): NativeVerification {
         var payload = exported
         if (backup.archive) {
             val outcome = runCatching { SaveImporter.import(exported, "export.zip") }.getOrElse {
@@ -152,7 +153,7 @@ class NativeEditSession(val backup: NativeBackup, val pkg: NativePackage) {
                 )
             }
         }
-        return pkg.save.verify(payload)
+        return pkg.save.verify(payload, extraRanges)
     }
 }
 
@@ -405,7 +406,8 @@ object SaveImporter {
             description = description,
             displayName = display,
             backupCopy = folder.contains(".bak") || entry.name.contains(".bak/"),
-            nested = nested
+            nested = nested,
+            infBytes = inf?.bytes
         )
     }
 

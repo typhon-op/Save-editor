@@ -31,6 +31,8 @@ class SaveStore(private val context: Context) {
     val savesDir = File(context.filesDir, "saves").apply { mkdirs() }
     val backupsDir = File(context.filesDir, "backups").apply { mkdirs() }
     val exportsDir = File(context.filesDir, "exports").apply { mkdirs() }
+    val profilesDir = File(context.filesDir, "profiles").apply { mkdirs() }
+    val careerProfiles = CareerProfileStore(profilesDir)
     private val historyFile = File(context.filesDir, "edit-history.txt")
 
     fun listSaves(): List<SaveEntry> = savesDir.listFiles()

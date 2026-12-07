@@ -294,7 +294,7 @@ class NativeSave private constructor(
     }
 
     /** Byte- and structure-level check of a rebuilt payload. */
-    fun verify(exported: ByteArray): NativeVerification {
+    fun verify(exported: ByteArray, extraRanges: List<IntRange> = emptyList()): NativeVerification {
         val issues = ArrayList<String>()
         if (exported.size != bytes.size) {
             issues.add("Payload size changed (${bytes.size} -> ${exported.size})")
@@ -330,7 +330,7 @@ class NativeSave private constructor(
             if (again.name != player.name) issues.add("Player ${player.index} name did not survive (${again.name})")
         }
 
-        val allowed = editedRanges()
+        val allowed = editedRanges() + extraRanges
         var changed = 0
         var outside = 0
         val limit = minOf(exported.size, bytes.size)
@@ -354,7 +354,8 @@ class NativeSave private constructor(
         )
     }
 
-    private fun editedRanges(): List<IntRange> {
+    /** Byte ranges the name edits are allowed to touch, used by export verification. */
+    fun editedRanges(): List<IntRange> {
         val ranges = ArrayList<IntRange>()
         for (team in editedTeams()) {
             ranges.add((team.offset + NativeFormat.TEAM_NAME) until (team.offset + NativeFormat.TEAM_NAME + NativeFormat.TEAM_NAME_BYTES))

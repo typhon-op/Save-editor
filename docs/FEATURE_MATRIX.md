@@ -72,6 +72,26 @@ there is no STFS container and no RSA signature.
 | Integrity block at 0x30 | Preserved unchanged (derivation unknown) | Preserved unchanged |
 | Accepted by the game after editing | **Not observed** — no device/game available | **Not observed** |
 
+## Career editing (Master League / Become a Legend inside a native-port package)
+
+Legend as above: Verified = exercised by an automated test on real or synthetic data;
+Calibrated = enabled only after a controlled baseline/changed comparison.
+
+| Capability | Status |
+| --- | --- |
+| Career package identified (ML / BAL) and opened | Verified |
+| Career club, league, season date from `data.inf` | Verified on both real backups |
+| Become a Legend career player named from `data.inf` | Verified on both real backups |
+| Career player record resolved in the player table | Implemented; the two supplied BL saves contain no name match, so the row stays empty there |
+| Numeric career field with bounds, +/−, presets, original vs modified | Calibrated |
+| Nine training categories with progress bars | Calibrated (0–6 bounds are a proposal, shown with the observed values) |
+| Focus points, manager's trust | Calibrated |
+| Skills and playing styles | Not implemented — bit maps not established |
+| Automatic backup before the first career edit | Implemented |
+| Undo, revert field, revert all | Implemented |
+| Experimental fields locked until explicitly enabled | Implemented |
+| Export: rebuild → re-import → re-read → reject on any stray byte | Verified |
+
 ## Safety
 
 | Behaviour | Status |

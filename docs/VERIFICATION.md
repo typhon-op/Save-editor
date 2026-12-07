@@ -12,9 +12,11 @@ BUILD SUCCESSFUL
 com.typhon.peseditor.PesLayoutTest             tests=  5  failures= 0
 com.typhon.peseditor.SavePipelineTest          tests=  9  failures= 0
 com.typhon.peseditor.SessionRoundTripTest      tests=  3  failures= 0
-com.typhon.peseditor.NativeImportTest          tests= 13  failures= 0
-com.typhon.peseditor.RealBackupFixtureTest     tests=  4  failures= 0   (2 skipped on a clean clone)
-                                            total= 35  failures= 0
+com.typhon.peseditor.NativeImportTest          tests= 14  failures= 0
+com.typhon.peseditor.RealBackupFixtureTest     tests=  4  failures= 0
+com.typhon.peseditor.CareerEditingTest         tests= 11  failures= 0
+com.typhon.peseditor.CareerFixtureTest         tests=  3  failures= 0
+                                            total= 49  failures= 0
 ```
 
 ### `NativeImportTest` — the multi-format router

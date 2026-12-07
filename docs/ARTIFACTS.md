@@ -1,48 +1,49 @@
-# Release artifacts — v1.1.0
+# Release artifacts — v1.2.0
 
-Source commit: `b4937e4` (branch `main`; the import engine landed in `20519c2`, followed by
-the library-label fix and the artifact docs),
-[typhon-op/Save-editor](https://github.com/typhon-op/Save-editor))
-Build: `./gradlew :app:assembleRelease` / `:app:assembleDebug` from that commit.
+Source commit: see the commit that adds this file (branch `freebuff/9adeeb71d00d13116db0dace`,
+merged/served from `main`), [typhon-op/Save-editor](https://github.com/typhon-op/Save-editor).
+Build: `./gradlew :app:assembleDebug :app:assembleRelease` from that commit, JDK 17, Android
+SDK platform 34 / build-tools 34.0.0.
 
 ## Downloads
 
 | Build | Gofile | Size | SHA-256 |
 | --- | --- | --- | --- |
-| Release (signed, minified) | https://gofile.io/d/vcmJlDtn | 1 356 834 B | `d7cef6900079af0b7aa630be9519b10cb8eeb4d33de77b7fd89d4610a9ab9424` |
-| Debug (debuggable) | https://gofile.io/d/1OD3mc2A | 8 647 190 B | `24ef4c28dd6cb7a974f7b142825f381ddc1b0341d8f93e8a2f327e243818bed2` |
+| Release (signed, minified) | https://gofile.io/d/0xeqaYpv | 1 388 034 B | `760d69956c55575da003a3c8329ea9d62d16271df866ee9beff15343acc366bb` |
+| Debug (debuggable) | https://gofile.io/d/Rq8kqCnM | 8 680 831 B | `ca3ed2512d074e7c4d57239358839840bb1d48af2296894493dcb1db20737311` |
 
-Gofile reports the uploaded MD5s as `7d9c3f386fea1a77515d79755dbb008a` (release) and
-`f477c73875d7650ed636436ce4f62a89` (debug); both match the local files, so the uploads
-are intact. Both download pages answered HTTP 200 at the time of writing.
+Gofile reported MD5s `0e99c52f559d6551f3352e1f761fc1be` (release) and
+`0fbbf707a771d62f7430c687f8a8c489` (debug); both are byte-identical to the local files, so the
+uploads are intact.
 
-(Earlier v1.1.0 uploads `xtK9BWb1` / `Lr4TxHRW` predate a library-label fix and are
-superseded by the links above.)
-
-Package ids: `com.typhon.peseditor` (release, versionCode 2 / v1.1.0) and
+Package ids: `com.typhon.peseditor` (release, versionCode 3 / v1.2.0) and
 `com.typhon.peseditor.debug` (debug). The release is signed with the project key
-(`CN=TYphon Lhoucine`) so it installs over v1.0.0.
+(`CN=TYphon Lhoucine`) so it installs over v1.1.0.
 
 ## Checks run on the uploaded build
 
 - `apksigner verify --print-certs` → valid, `CN=TYphon Lhoucine, OU=PES Save Editor`
-- `aapt2 dump badging` → `com.typhon.peseditor`, versionCode 2, versionName 1.1.0,
+- `aapt2 dump badging` → `com.typhon.peseditor`, versionCode 3, versionName 1.2.0,
   minSdk 24, targetSdk 34
 - APK contents → no `lib/` directory (pure Kotlin, ARMv8.0-A safe)
-- 35/35 JVM tests passing on this exact commit, including the two real backups
+- 49/49 JVM tests passing on this commit, including the two real backups
+
+## Not verified
+
+No Android device or emulator was available, so the app was not launched, the SAF picker was not
+exercised and no edited save was loaded back into the game. See `VERIFICATION.md`.
 
 ## Rebuild it yourself
 
 ```bash
-git checkout b4937e4
+git checkout <commit shown by: git log -1 --format=%H>
 export JAVA_HOME=/path/to/jdk-17 ANDROID_HOME=/path/to/android-sdk
 ./gradlew :app:testDebugUnitTest :app:assembleRelease
 ```
 
-The APK must reproduce `d7cef690…` exactly only if the same toolchain versions are used;
-byte-for-byte reproducibility of Android packaging is not guaranteed across build tools.
+Byte-for-byte reproducible Android packaging is not guaranteed across build tools.
 
 ## Previous release
 
-v1.0.0 (`5d158f0`): release `8442eab3…` — https://gofile.io/d/T4bF4jtm,
-debug `1f530a75…` — https://gofile.io/d/F5c3UpS8.
+v1.1.0 (`b4937e4`): release `d7cef690…` — https://gofile.io/d/vcmJlDtn,
+debug `24ef4c28…` — https://gofile.io/d/1OD3mc2A.

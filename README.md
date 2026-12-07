@@ -8,7 +8,7 @@ no native libraries (so it runs on any ARMv8.0-A device — nothing requires ARM
 
 ```
 Package        com.typhon.peseditor
-Version        1.1.0 (versionCode 2)
+Version        1.2.0 (versionCode 3)
 Min Android    7.0 / API 24
 Target         API 34
 Architecture   Universal, no NDK, no lib/ directory in the APK
@@ -34,7 +34,10 @@ Network        None — the app never opens a socket
 | **Android native port backups** (`saves/<package>/data.bin`) | Verified on two real backups — Master League, Become a Legend, system data |
 | Native career save teams | 498 (PES 2017) / 503 (PES 2018) real team names parsed and editable |
 | Native career save players | 534 / 509 player name records parsed and editable |
-| Native save attribute / budget editing | **Not decoded — shown as unavailable** |
+| Career engine (ML / BAL) | Safe edit → rebuild → re-import → verify, with undo, backup and a per-field change log |
+| Career package identity (`data.inf`) | Verified on both real backups — club, league, season date, BAL player |
+| Master League manager name, transfer funds, budgets | **Not shipped as a constant** — no verifiable offset exists in these saves; bound through controlled calibration |
+| Become a Legend training, focus points, trust, skills | **Not shipped as a constant** — calibration roles implemented; skill bit maps not established |
 | Backups, restore, integrity check, byte/field comparison | Implemented and exercised by the engine tests |
 | Career budget, salaries, contracts, career stats | **Not decoded — deliberately not editable** |
 | RSA re-signing of the package | **Not possible without the console keyvault — not attempted** |
@@ -117,8 +120,8 @@ each other.
 
 ## Tests
 
-`./gradlew :app:testDebugUnitTest` — **35 tests, all passing** (17 of them are the original
-engine tests, 18 are new import-format tests):
+`./gradlew :app:testDebugUnitTest` — **49 tests, all passing** (17 original engine tests, 18
+import-format tests, 11 career-layer tests, 3 career tests on the real backups):
 
 - `PesLayoutTest` (5) — differential decode of PES 2017 and PES 2018 fixtures against a
   compiled copy of the reference decoder: every numeric field, skill, COM style, position,
@@ -133,6 +136,11 @@ engine tests, 18 are new import-format tests):
   nested folders and nested ZIPs, individual file import, empty/corrupted/unrelated
   archives, rejected-candidate reporting, name truncation, and a full edit → rebuild →
   re-import round trip on a synthetic backup.
+- `CareerEditingTest` (11) — package description parsing, career-player discovery, controlled
+  calibration (single change, aligned 4-byte window, mismatched pairs rejected), field bounds,
+  neighbour preservation, undo and a verified career export.
+- `CareerFixtureTest` (3) — the career layer on the two real backups: description fields,
+  calibration on the real 11–12 MB payload, and an edit whose export changes at most four bytes.
 - `RealBackupFixtureTest` (4) — the two supplied backups: real team and player counts,
   known team/player names, edit round trip verified byte for byte, and a no-op export that
   is byte identical. Skips automatically when the private archives are absent.
@@ -144,8 +152,10 @@ Details in [docs/VERIFICATION.md](docs/VERIFICATION.md).
 Release and debug APKs, SHA-256 sums and the verified Gofile links:
 [docs/ARTIFACTS.md](docs/ARTIFACTS.md).
 
-## Feature matrix and release notes
+## Feature matrix, save format and release notes
 
+- [docs/SAVE_FORMAT.md](docs/SAVE_FORMAT.md) — verified format findings, field specification and
+  confidence, and the controlled-calibration procedure
 - [docs/FEATURE_MATRIX.md](docs/FEATURE_MATRIX.md)
 - [docs/RELEASE_NOTES.md](docs/RELEASE_NOTES.md)
 

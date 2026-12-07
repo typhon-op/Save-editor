@@ -9,6 +9,14 @@ import com.typhon.peseditor.pes.GameProfile
 import com.typhon.peseditor.pes.PlayerRecord
 import com.typhon.peseditor.pes.TeamRecord
 import com.typhon.peseditor.save.BackupEntry
+import com.typhon.peseditor.save.CareerCalibration
+import com.typhon.peseditor.save.CareerDiscovery
+import com.typhon.peseditor.save.CareerEditor
+import com.typhon.peseditor.save.CareerFieldState
+import com.typhon.peseditor.save.CareerMetadata
+import com.typhon.peseditor.save.CareerMode
+import com.typhon.peseditor.save.CareerProfile
+import com.typhon.peseditor.save.CareerVerification
 import com.typhon.peseditor.save.EditSession
 import com.typhon.peseditor.save.ExportVerification
 import com.typhon.peseditor.save.ImportDiagnostic
@@ -59,6 +67,19 @@ class EditorState(
     var nativeVerification by mutableStateOf<NativeVerification?>(null)
     var nativeSourceName by mutableStateOf<String?>(null)
     var nativeOriginal by mutableStateOf<ByteArray?>(null)
+
+    // Career editing state (Master League / Become a Legend inside a native-port package).
+    var careerMeta by mutableStateOf<CareerMetadata?>(null)
+    var careerProfile by mutableStateOf<CareerProfile?>(null)
+    var careerEditor by mutableStateOf<CareerEditor?>(null)
+    var careerVerification by mutableStateOf<CareerVerification?>(null)
+    var calibrationProposals by mutableStateOf<List<CareerCalibration.Proposal>>(emptyList())
+    var calibrationNote by mutableStateOf<String?>(null)
+    var calibrationBaseline by mutableStateOf<String?>(null)
+    var calibrationChanged by mutableStateOf<String?>(null)
+    var experimentalEnabled by mutableStateOf(false)
+    var careerBackedUp by mutableStateOf(false)
+    var careerUndoLabel by mutableStateOf<String?>(null)
     var diagnostics by mutableStateOf<List<ImportDiagnostic>>(emptyList())
     var diagnosticsOpen by mutableStateOf(false)
     var reportTitle by mutableStateOf("Import report")
@@ -84,6 +105,8 @@ class EditorState(
     val teams: List<TeamRecord> get() = database?.teams ?: emptyList()
     val isOpen: Boolean get() = session != null
     val canExport: Boolean get() = session != null || nativeSession != null
+    val careerChangedCount: Int get() = careerEditor?.changedCount ?: 0
+    val hasCareer: Boolean get() = careerEditor != null && careerProfile != null
     val editedCount: Int get() = session?.database?.changesCount() ?: nativeSession?.changedCount ?: 0
 
     fun notify(message: String) {
@@ -146,6 +169,7 @@ class EditorState(
                     nativePackage = pkg
                     nativeSession = NativeEditSession(outcome.backup, pkg)
                     nativeVerification = null
+                    attachCareer(pkg)
                     refreshLists()
                     store.log(
                         "Imported ${file.name}: ${pkg.save.header.gameLabel} ${pkg.saveType.label} " +
@@ -192,6 +216,7 @@ class EditorState(
         nativePackage = pkg
         nativeSession = NativeEditSession(backup, pkg)
         nativeVerification = null
+        attachCareer(pkg)
         screen = Screen.CAREER
         banner = "Opened ${pkg.label()}"
     }
@@ -251,11 +276,30 @@ class EditorState(
         val current = nativeSession ?: return
         busy = "Rebuilding backup"
         try {
-            val bytes = withContext(Dispatchers.Default) { current.buildExport() }
-            val check = withContext(Dispatchers.Default) { current.verify(bytes) }
+            val career = careerEditor
+            val pkg = current.pkg
+            // 1. Apply name edits, then career fields, on top of the untouched payload.
+            val payload = withContext(Dispatchers.Default) {
+                val renamed = current.save.applyChanges()
+                career?.apply(renamed) ?: renamed
+            }
+            // 2. Rebuild the archive with only this package swapped.
+            val bytes = withContext(Dispatchers.Default) {
+                if (current.backup.archive) {
+                    current.backup.rebuild(mapOf(pkg.dataPath to payload))
+                } else {
+                    payload
+                }
+            }
+            // 3. Re-import, re-read and compare everything that was edited.
+            val ranges = career?.changedStates()?.map { it.field.range } ?: emptyList()
+            val check = withContext(Dispatchers.Default) { current.verify(bytes, ranges) }
+            val careerCheck = career?.verify(payload)
             nativeVerification = check
-            if (!check.ok) {
-                lastError = "Export verification failed: " + check.issues.joinToString("; ")
+            careerVerification = careerCheck
+            if (!check.ok || (careerCheck != null && !careerCheck.ok)) {
+                val issues = check.issues + (careerCheck?.issues ?: emptyList())
+                lastError = "Export verification failed: " + issues.joinToString("; ")
                 return
             }
             withContext(Dispatchers.IO) { store.exportToUri(uri, bytes) }
@@ -274,8 +318,214 @@ class EditorState(
     fun revertAll() {
         database?.players?.forEach { it.revertAll() }
         nativeSession?.save?.revertAll()
+        careerEditor?.revertAll()
         nativeVerification = null
+        careerVerification = null
+        careerUndoLabel = null
         banner = "All unsaved edits reverted"
+    }
+
+    // ---------------------------------------------------------------- career editing
+
+    /** Loads the career profile and binds it to the selected package's payload. */
+    private fun attachCareer(pkg: NativePackage) {
+        val meta = CareerMetadata.parse(pkg.infBytes)
+        careerMeta = meta
+        careerVerification = null
+        careerProposalsReset()
+        val mode = CareerMode.forSaveType(pkg.saveType)
+        val game = pkg.game
+        if (mode == null || game == null) {
+            careerProfile = null
+            careerEditor = null
+            return
+        }
+        var profile = store.careerProfiles.load(game, mode)
+        val discovered = CareerDiscovery.discoveredFields(pkg.save, meta)
+        if (discovered.isNotEmpty()) {
+            val merged = profile.fields.filterNot { field -> discovered.any { it.id == field.id } } + discovered
+            profile = CareerProfile(
+                profile.game, profile.mode, merged.sortedBy { it.offset },
+                profile.source, profile.calibratedAt
+            )
+        }
+        careerProfile = profile
+        careerEditor = CareerEditor(pkg.bytes, profile, pkg.save)
+        careerBackedUp = false
+    }
+
+    fun careerState(fieldId: String): CareerFieldState? = careerEditor?.state(fieldId)
+
+    /** Writes the untouched original once, before the first career modification. */
+    fun ensureCareerBackup() {
+        if (careerBackedUp) return
+        val bytes = nativeOriginal ?: nativePackage?.bytes ?: return
+        val name = nativeSourceName ?: "backup.zip"
+        careerBackedUp = true
+        scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { store.backup(File(name), bytes) }
+            }.onSuccess {
+                store.log("Automatic backup before first career edit: ${it.name}")
+                refreshLists()
+            }
+        }
+    }
+
+    fun setCareerText(fieldId: String, value: String): String? {
+        val editor = careerEditor ?: return "No career loaded"
+        val state = editor.state(fieldId) ?: return "Unknown field"
+        val previous = state.textValue()
+        val error = state.setText(value)
+        if (error == null && state.textValue() != previous) {
+            ensureCareerBackup()
+            editor.recordUndo(state)
+            store.log("Career: ${state.field.label} -> $value")
+            careerVerification = null
+        }
+        return error
+    }
+
+    fun setCareerNumber(fieldId: String, index: Int, value: Long): String? {
+        val editor = careerEditor ?: return "No career loaded"
+        val state = editor.state(fieldId) ?: return "Unknown field"
+        val previous = state.value(index)
+        val error = state.setNumber(index, value)
+        if (error == null && state.value(index) != previous) {
+            ensureCareerBackup()
+            editor.recordUndo(state)
+            careerVerification = null
+        }
+        return error
+    }
+
+    fun adjustCareerNumber(fieldId: String, index: Int, delta: Long) {
+        val editor = careerEditor ?: return
+        val state = editor.state(fieldId) ?: return
+        val next = (state.value(index) + delta).coerceIn(state.field.min, state.maxValue)
+        setCareerNumber(fieldId, index, next)
+    }
+
+    fun toggleCareerBit(fieldId: String, bit: Int) {
+        val editor = careerEditor ?: return
+        val state = editor.state(fieldId) ?: return
+        ensureCareerBackup()
+        editor.recordUndo(state)
+        state.toggleBit(bit)
+        careerVerification = null
+    }
+
+    fun revertCareerField(fieldId: String) {
+        val state = careerEditor?.state(fieldId) ?: return
+        state.revert()
+        careerVerification = null
+    }
+
+    fun undoCareer() {
+        val label = careerEditor?.undoLast() ?: return
+        careerUndoLabel = label
+        careerVerification = null
+        banner = "Undid the last change to $label"
+    }
+
+    fun careerProposalsReset() {
+        calibrationProposals = emptyList()
+        calibrationNote = null
+        calibrationBaseline = null
+        calibrationChanged = null
+    }
+
+    fun markCalibrationBaseline(entry: SaveEntry) {
+        calibrationBaseline = entry.file.name
+    }
+
+    fun markCalibrationChanged(entry: SaveEntry) {
+        calibrationChanged = entry.file.name
+    }
+
+    /** Diffs the chosen baseline and changed saves and lists candidate fields. */
+    fun runCalibration() {
+        val baseline = saves.firstOrNull { it.file.name == calibrationBaseline }
+        val changed = saves.firstOrNull { it.file.name == calibrationChanged }
+        if (baseline == null || changed == null) {
+            calibrationNote = "Pick a baseline save and a save taken after changing one value in the game."
+            calibrationProposals = emptyList()
+            return
+        }
+        if (baseline.file.name == changed.file.name) {
+            calibrationNote = "The baseline and the changed save are the same file."
+            calibrationProposals = emptyList()
+            return
+        }
+        scope.launch {
+            busy = "Comparing the two saves"
+            try {
+                val first = withContext(Dispatchers.Default) {
+                    SaveImporter.import(baseline.file.readBytes(), baseline.file.name)
+                }
+                val second = withContext(Dispatchers.Default) {
+                    SaveImporter.import(changed.file.readBytes(), changed.file.name)
+                }
+                if (first !is ImportOutcome.Native || second !is ImportOutcome.Native) {
+                    calibrationNote = "Both files must be native-port saves (data.bin or a backup ZIP)."
+                    calibrationProposals = emptyList()
+                    return@launch
+                }
+                val a = first.backup.packages.firstOrNull()
+                val b = second.backup.packages.firstOrNull()
+                if (a == null || b == null) {
+                    calibrationNote = "Neither save contains a career package."
+                    calibrationProposals = emptyList()
+                    return@launch
+                }
+                when (val result = CareerCalibration.analyse(a.save, b.save, a.game)) {
+                    is CareerCalibration.Result.Rejected -> {
+                        calibrationNote = result.reason
+                        calibrationProposals = emptyList()
+                    }
+                    is CareerCalibration.Result.Ready -> {
+                        calibrationProposals = result.proposals
+                        calibrationNote = "${result.proposals.size} changed region(s) found between the two saves. " +
+                            "Bind the one that belongs to the value you changed."
+                    }
+                }
+            } catch (e: Exception) {
+                calibrationNote = "Comparison failed: ${e.message}"
+                calibrationProposals = emptyList()
+            } finally {
+                busy = null
+            }
+        }
+    }
+
+    /** Binds a calibrated region to a named career role and persists the profile. */
+    fun bindCalibration(proposal: CareerCalibration.Proposal, role: CareerCalibration.Role) {
+        val profile = careerProfile ?: run {
+            lastError = "Open a career package first."
+            return
+        }
+        if (role.mode != profile.mode) {
+            lastError = "${role.label} belongs to ${role.mode.label}, but ${profile.mode.label} is open."
+            return
+        }
+        val updated = CareerCalibration.withField(profile, CareerCalibration.bind(role, proposal))
+        store.careerProfiles.save(updated)
+        careerProfile = updated
+        val pkg = nativePackage ?: return
+        careerEditor = CareerEditor(pkg.bytes, updated, pkg.save)
+        careerVerification = null
+        careerBackedUp = false
+        careerProposalsReset()
+        banner = "${role.label} bound at 0x%X - verified on this save pair".format(proposal.offset)
+        store.log("Calibrated ${role.label} at 0x%X".format(proposal.offset))
+    }
+
+    fun clearCareerProfile() {
+        val profile = careerProfile ?: return
+        store.careerProfiles.delete(profile.game, profile.mode)
+        val pkg = nativePackage ?: return
+        attachCareer(pkg)
+        banner = "Calibration cleared for ${profile.mode.label}"
     }
 
     fun makeBackup() {

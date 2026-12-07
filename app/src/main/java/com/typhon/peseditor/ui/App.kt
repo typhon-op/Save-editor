@@ -37,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.typhon.peseditor.save.CareerMode
 
 @Composable
 fun TyphonRoot(
@@ -68,8 +69,16 @@ fun TyphonRoot(
                                     state.openFile(entry.file)
                                 }
                                 Screen.CAREER -> CareerScreen(state, state.accent.color, onExport)
-                                Screen.MASTER_LEAGUE -> MasterLeagueScreen(state, state.accent.color)
-                                Screen.LEGEND -> LegendScreen(state, state.accent.color)
+                                Screen.MASTER_LEAGUE -> if (state.hasCareer && state.careerProfile?.mode == CareerMode.MASTER_LEAGUE) {
+                                    CareerWorkspace(state, state.accent.color, CareerMode.MASTER_LEAGUE, onExport)
+                                } else {
+                                    MasterLeagueScreen(state, state.accent.color)
+                                }
+                                Screen.LEGEND -> if (state.hasCareer && state.careerProfile?.mode == CareerMode.BECOME_A_LEGEND) {
+                                    CareerWorkspace(state, state.accent.color, CareerMode.BECOME_A_LEGEND, onExport)
+                                } else {
+                                    LegendScreen(state, state.accent.color)
+                                }
                                 Screen.PLAYER_DB -> PlayerDatabaseScreen(state, state.accent.color)
                                 Screen.SAVE_MANAGER -> SaveManagerScreen(state, state.accent.color, onImport, onExport)
                                 Screen.COMPARE -> CompareScreen(state, state.accent.color)
