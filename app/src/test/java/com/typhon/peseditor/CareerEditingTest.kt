@@ -66,10 +66,9 @@ class CareerEditingTest {
         }
         for (i in 0 until players) {
             val base = playerBase + i * NativeFormat.PLAYER_STRIDE
-            putBe32(out, base, 4242 + i)
-            putBe32(out, base + 8, 4242 + i)
+            System.arraycopy(NativeFormat.PLAYER_SIGNATURE, 0, out, base, NativeFormat.PLAYER_SIGNATURE.size)
             val name = playerNames.getOrNull(i) ?: "PLAYER ${i + 1}"
-            putText(out, base + 0x84, 46, name)
+            putText(out, base + NativeFormat.PLAYER_NAME, 46, name)
         }
         return out
     }

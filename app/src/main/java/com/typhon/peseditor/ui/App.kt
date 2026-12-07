@@ -4,6 +4,8 @@ import android.content.res.Configuration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -65,6 +67,7 @@ fun TyphonRoot(
                         TopBar(state, state.accent.color, onImport, onExport)
                         Box(Modifier.fillMaxSize()) {
                             when (state.screen) {
+                                Screen.EDITOR -> WorkspaceScreen(state, state.accent.color, onExport)
                                 Screen.HOME -> HomeScreen(state, state.accent.color, onImport) { entry ->
                                     state.openFile(entry.file)
                                 }
@@ -157,6 +160,7 @@ private fun NavRail(state: EditorState, accent: Color) {
             .fillMaxHeight()
             .background(Brush.horizontalGradient(listOf(Cyber.BackgroundAlt, Cyber.Surface.copy(alpha = 0.6f))))
             .border(1.dp, Cyber.Border.copy(alpha = 0.5f))
+            .verticalScroll(rememberScrollState())
             .padding(vertical = 10.dp, horizontal = 8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {

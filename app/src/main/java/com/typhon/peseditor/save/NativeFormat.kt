@@ -53,10 +53,25 @@ object NativeFormat {
     const val TEAM_SHORT = 0x4A
     const val TEAM_SHORT_BYTES = 6
 
+    /**
+     * Player record table, verified on the four retail backups.
+     *
+     * ```
+     * stride 632 bytes, name field at record+0x14 (46 bytes, NUL-padded to the field end)
+     * record header begins with 32 32 32 32 02 02 (PES 2017: ... 00 02 00 02,
+     *                                              PES 2018: ... 00 00 00 02)
+     * 0x46..0x47 always FF FF
+     * ```
+     * 2017: base 0xD08D0, 651 records (535 named). 2018: base 0xC0890, 601 records (510 named).
+     */
     const val PLAYER_STRIDE = 632
-    const val PLAYER_NAME = 0x84
+    const val PLAYER_NAME = 0x14
     const val PLAYER_NAME_BYTES = 46
-    const val PLAYER_SEED_RECORDS = 24
+    const val PLAYER_SEED_RECORDS = 32
+    const val PLAYER_MIN_RECORDS = 8
+
+    /** First six bytes of every player record. */
+    val PLAYER_SIGNATURE = byteArrayOf(0x32, 0x32, 0x32, 0x32, 0x02, 0x02)
 
     const val MAX_TEAMS = 4000
     const val MAX_PLAYERS = 20_000
@@ -162,7 +177,9 @@ object NativeFormat {
         for (i in 0 until width) {
             if (offset + i < dst.size) dst[offset + i] = 0
         }
-        val encoded = value.toByteArray(Charsets.UTF_8)
+        // The title stores these fixed-width fields as single-byte text, so they are written
+        // back as ISO-8859-1: the field keeps its exact width and no byte grows.
+        val encoded = value.toByteArray(Charsets.ISO_8859_1)
         val copy = minOf(encoded.size, width - 1)
         System.arraycopy(encoded, 0, dst, offset, copy)
     }
@@ -172,7 +189,7 @@ object NativeFormat {
         for (i in 0 until TEAM_SHORT_BYTES) {
             if (offset + i < dst.size) dst[offset + i] = 0xFF.toByte()
         }
-        val encoded = value.toByteArray(Charsets.UTF_8)
+        val encoded = value.toByteArray(Charsets.ISO_8859_1)
         val copy = minOf(encoded.size, TEAM_SHORT_BYTES - 1)
         System.arraycopy(encoded, 0, dst, offset, copy)
         if (offset + copy < dst.size) dst[offset + copy] = 0
@@ -397,28 +414,35 @@ class NativeSave private constructor(
             }
             notes.add("${teams.size} team records at 0x50 (stride 0x520)")
 
-            val playerBase = findPlayerTable(bytes, NativeFormat.TEAM_BASE + teams.size * NativeFormat.TEAM_STRIDE)
+            val afterTeams = NativeFormat.TEAM_BASE + teams.size * NativeFormat.TEAM_STRIDE
+            val table = findPlayerTable(bytes, afterTeams)
             val players = ArrayList<NativePlayer>()
             var tableOffset = -1
-            if (playerBase != null) {
-                tableOffset = playerBase
-                var index = 0
-                while (index < NativeFormat.MAX_PLAYERS) {
-                    val offset = playerBase + index * NativeFormat.PLAYER_STRIDE
-                    if (!recordOk(bytes, offset)) break
+            if (table != null) {
+                tableOffset = table.first
+                for (index in 0 until table.second) {
+                    val offset = tableOffset + index * NativeFormat.PLAYER_STRIDE
                     players.add(
                         NativePlayer(
                             index = index,
                             offset = offset,
                             id = NativeFormat.readBe32(bytes, offset),
-                            initialName = NativeFormat.decodeName(bytes, offset + NativeFormat.PLAYER_NAME, NativeFormat.PLAYER_NAME_BYTES)
+                            initialName = NativeFormat.decodeName(
+                                bytes,
+                                offset + NativeFormat.PLAYER_NAME,
+                                NativeFormat.PLAYER_NAME_BYTES
+                            )
                         )
                     )
-                    index++
                 }
-                notes.add("${players.size} player name record(s) at 0x%X (stride 632)".format(tableOffset))
+                notes.add(
+                    "%d player record(s) at 0x%X (stride %d, %d named)".format(
+                        players.size, tableOffset, NativeFormat.PLAYER_STRIDE,
+                        players.count { it.name.isNotBlank() }
+                    )
+                )
             } else {
-                notes.add("No player name table located - team names are the only editable fields")
+                notes.add("No player record table located - team names are the only editable fields")
             }
             return NativeSave(bytes, header, teams, players, tableOffset, notes)
         }
@@ -444,47 +468,54 @@ class NativeSave private constructor(
             return teams
         }
 
-        private fun idPairOk(data: ByteArray, offset: Int): Boolean {
-            if (offset < 0 || offset + 12 > data.size) return false
-            val first = NativeFormat.readBe32(data, offset)
-            if (first !in 1..50_000_000L) return false
-            return first == NativeFormat.readBe32(data, offset + 8)
+        private fun signatureAt(data: ByteArray, offset: Int): Boolean {
+            val signature = NativeFormat.PLAYER_SIGNATURE
+            if (offset < 0 || offset + signature.size > data.size) return false
+            for (i in signature.indices) {
+                if (data[offset + i] != signature[i]) return false
+            }
+            return true
         }
 
-        private fun recordOk(data: ByteArray, offset: Int): Boolean {
-            if (offset < 0 || offset + NativeFormat.PLAYER_STRIDE > data.size) return false
-            if (!idPairOk(data, offset)) return false
-            return NativeFormat.isPlausibleName(
-                NativeFormat.decodeName(data, offset + NativeFormat.PLAYER_NAME, NativeFormat.PLAYER_NAME_BYTES)
-            )
+        /** A name field is valid when it is a plausible name followed only by NUL padding. */
+        private fun nameFieldOk(data: ByteArray, offset: Int): Boolean {
+            val start = offset + NativeFormat.PLAYER_NAME
+            val end = start + NativeFormat.PLAYER_NAME_BYTES
+            if (end > data.size) return false
+            var stop = start
+            while (stop < end && data[stop] != 0.toByte()) stop++
+            for (i in stop until end) if (data[i] != 0.toByte()) return false
+            if (stop == start) return true
+            return NativeFormat.isPlausibleName(String(data, start, stop - start, Charsets.ISO_8859_1))
         }
+
+        private fun recordOk(data: ByteArray, offset: Int): Boolean =
+            signatureAt(data, offset) && nameFieldOk(data, offset)
 
         /**
-         * Locates the player name table by requiring a run of consistent records, then
-         * extends the run in both directions. Structural only - never keyed on a filename.
+         * Locates the player record table: the longest run of consecutive 632-byte records
+         * that carry the record signature and a NUL-padded name field. Structural only -
+         * never keyed on a filename or on a hard-coded absolute offset.
          */
-        private fun findPlayerTable(data: ByteArray, from: Int): Int? {
+        private fun findPlayerTable(data: ByteArray, from: Int): Pair<Int, Int>? {
             val stride = NativeFormat.PLAYER_STRIDE
-            val last = data.size - stride * NativeFormat.PLAYER_SEED_RECORDS
+            val last = data.size - stride
+            var best: Pair<Int, Int>? = null
             var offset = maxOf(from, 0)
             while (offset <= last) {
-                if (idPairOk(data, offset)) {
-                    var ok = true
-                    for (i in 0 until NativeFormat.PLAYER_SEED_RECORDS) {
-                        if (!recordOk(data, offset + i * stride)) {
-                            ok = false
-                            break
-                        }
-                    }
-                    if (ok) {
-                        var base = offset
-                        while (base - stride >= from && recordOk(data, base - stride)) base -= stride
-                        return base
-                    }
+                if (!signatureAt(data, offset) || !recordOk(data, offset)) {
+                    offset++
+                    continue
                 }
-                offset += 4
+                var count = 1
+                while (offset + count * stride <= last && recordOk(data, offset + count * stride)) count++
+                if (count >= NativeFormat.PLAYER_MIN_RECORDS) {
+                    val current = best
+                    if (current == null || count > current.second) best = offset to count
+                }
+                offset += count * stride
             }
-            return null
+            return best
         }
     }
 }

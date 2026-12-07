@@ -64,9 +64,9 @@ class NativeImportTest {
         }
         for (i in 0 until players) {
             val base = playerBase + i * NativeFormat.PLAYER_STRIDE
-            putBe32(out, base, 4242)
-            putBe32(out, base + 8, 4242)
-            writeName(out, base + 0x84, 46, "PLAYER ${i + 1}")
+            // The record signature and the name field offset verified on the retail backups.
+            System.arraycopy(NativeFormat.PLAYER_SIGNATURE, 0, out, base, NativeFormat.PLAYER_SIGNATURE.size)
+            writeName(out, base + NativeFormat.PLAYER_NAME, 46, "PLAYER ${i + 1}")
         }
         return out
     }

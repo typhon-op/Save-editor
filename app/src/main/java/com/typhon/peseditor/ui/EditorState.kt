@@ -32,6 +32,7 @@ import com.typhon.peseditor.save.SaveEntry
 import com.typhon.peseditor.save.SaveException
 import com.typhon.peseditor.save.SaveImporter
 import com.typhon.peseditor.save.SaveStore
+import com.typhon.peseditor.save.WorkspaceSession
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -39,6 +40,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 enum class Screen(val label: String, val glyph: String) {
+    EDITOR("Editor tables", "ED"),
     HOME("Home", "H"),
     CAREER("Career data", "CR"),
     MASTER_LEAGUE("Master League", "ML"),
@@ -58,8 +60,14 @@ class EditorState(
     val store: SaveStore,
     private val scope: CoroutineScope
 ) {
-    var screen by mutableStateOf(Screen.HOME)
+    var screen by mutableStateOf(Screen.EDITOR)
     var accent by mutableStateOf(Accent.CYAN)
+
+    /** The permanent editing workspace; every table in it exists before a save is loaded. */
+    var workspace by mutableStateOf<WorkspaceSession?>(null)
+    var wsRevision by mutableStateOf(0)
+    var selectedPlayerIndex by mutableStateOf(-1)
+    var selectedTeamIndex by mutableStateOf(-1)
     var session by mutableStateOf<EditSession?>(null)
     var native by mutableStateOf<NativeBackup?>(null)
     var nativePackage by mutableStateOf<NativePackage?>(null)
@@ -169,6 +177,10 @@ class EditorState(
                     nativePackage = pkg
                     nativeSession = NativeEditSession(outcome.backup, pkg)
                     nativeVerification = null
+                    workspace = WorkspaceSession(outcome.backup, pkg)
+                    selectedPlayerIndex = -1
+                    selectedTeamIndex = -1
+                    wsRevision++
                     attachCareer(pkg)
                     refreshLists()
                     store.log(
@@ -177,7 +189,7 @@ class EditorState(
                     )
                     banner = "${pkg.save.header.gameLabel} backup · ${pkg.saveType.label} · " +
                         "${pkg.save.teams.size} teams · ${pkg.save.players.size} players"
-                    screen = Screen.CAREER
+                    screen = Screen.EDITOR
                 }
                 is ImportOutcome.Xbox -> {
                     busy = "Indexing 21,000 player records"
@@ -216,9 +228,73 @@ class EditorState(
         nativePackage = pkg
         nativeSession = NativeEditSession(backup, pkg)
         nativeVerification = null
+        workspace = WorkspaceSession(backup, pkg)
+        selectedPlayerIndex = -1
+        selectedTeamIndex = -1
+        wsRevision++
         attachCareer(pkg)
-        screen = Screen.CAREER
+        screen = Screen.EDITOR
         banner = "Opened ${pkg.label()}"
+    }
+
+    // ------------------------------------------------------ permanent editor tables
+
+    /** Bumps the revision so the diff and list panels recompute after an edit. */
+    fun wsTouch() {
+        wsRevision++
+        nativeVerification = null
+    }
+
+    fun wsSetPlayerName(index: Int, value: String): String? {
+        val session = workspace ?: return "No save loaded"
+        val error = session.setPlayerName(index, value)
+        if (error == null) {
+            ensureCareerBackup()
+            wsTouch()
+        }
+        return error
+    }
+
+    fun wsSetTeamName(index: Int, value: String): String? {
+        val session = workspace ?: return "No save loaded"
+        val error = session.setTeamName(index, value)
+        if (error == null) {
+            ensureCareerBackup()
+            wsTouch()
+        }
+        return error
+    }
+
+    fun wsSetTeamShort(index: Int, value: String): String? {
+        val session = workspace ?: return "No save loaded"
+        val error = session.setTeamShort(index, value)
+        if (error == null) {
+            ensureCareerBackup()
+            wsTouch()
+        }
+        return error
+    }
+
+    fun wsSetManagerName(value: String): String? {
+        val session = workspace ?: return "No save loaded"
+        val error = session.setManagerName(value)
+        if (error == null) {
+            ensureCareerBackup()
+            wsTouch()
+        }
+        return error
+    }
+
+    fun wsUndo() {
+        val label = workspace?.undoLast() ?: return
+        wsTouch()
+        banner = "Undid the last change to $label"
+    }
+
+    fun wsRevertAll() {
+        workspace?.revertAll()
+        wsTouch()
+        banner = "All unsaved edits reverted"
     }
 
     fun showDiagnostics() {
