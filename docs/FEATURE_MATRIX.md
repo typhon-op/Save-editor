@@ -44,7 +44,33 @@ Legend: **Verified** = exercised by an automated test against the decoded format
 | Xbox 360 STFS `CON `/`LIVE`/`PIRS` | Yes | Yes | Yes | Yes (same size only) | Yes, hash chain rebuilt |
 | ZIP containing a save | Yes | Yes | Yes | Yes | Yes (payload) |
 | Raw decrypted `EDIT` payload | Yes | Yes | Yes | Yes | Yes |
-| `SYSTEM`, `ML`, `BAL` career containers | Yes | Container level only | Yes | No career fields | Yes (unchanged/backed up) |
+| Xbox 360 `SYSTEM` / `ML` / `BAL` career containers | Yes | Container level only | Yes | No career fields | Yes (unchanged/backed up) |
+| Android native port backup ZIP | Yes | Yes | Yes | Names (verified offsets) | Yes, rebuilt ZIP |
+| Extracted native `saves/<package>` tree | Yes | Yes | Yes | Names | Yes (raw `data.bin`) |
+| Nested ZIP inside a backup ZIP | Yes (depth ≤ 3) | Yes | Yes | Yes | Yes (as raw payload) |
+
+## Android native port backups (verified on the two supplied archives)
+
+Both archives were produced by the ports' own *Back up saves* feature. Each content package
+is a plain directory (`saves/<PACKAGE>/.xcontent`, `data.inf`, `data.png`, `data.bin`);
+there is no STFS container and no RSA signature.
+
+| Feature | PES 2017 backup | PES 2018 backup |
+| --- | --- | --- |
+| ZIP signature detection + recursive traversal | Verified | Verified |
+| Packages found | 4 (`ML`, `BL`, `SYSTEM`, rotated `SYSTEM.bak`) | 3 (`ML`, `BL`, `SYSTEM`) |
+| Game from save header (version marker) | Verified — 25 → PES 2017 | Verified — 80/81/67 → PES 2018 |
+| Save type from header byte | Verified — `0x0A` ML, `0x0B` BAL, `0x10` SYSTEM | Verified |
+| Team table (base 0x50, stride 0x520) | Verified — 498 teams | Verified — 503 teams |
+| Team names / short names | Verified — `ARSENAL FC` / `ARS` | Verified — `ARSENAL FC` / `ARS` |
+| Player name table (stride 632) | Verified — 534 records, `M. BOLDWIN` | Verified — 509 records |
+| Edit team name, short name, player name | Verified round trip | Verified round trip |
+| Export rebuilds the archive | Verified — re-imported and compared | Verified |
+| Untouched data preserved | Verified — only edited fields differ | Verified — no-op export byte identical |
+| Player attributes / skills | Not decoded (unavailable) | Not decoded (unavailable) |
+| Budget, wages, contracts, career stats | Not decoded (unavailable) | Not decoded (unavailable) |
+| Integrity block at 0x30 | Preserved unchanged (derivation unknown) | Preserved unchanged |
+| Accepted by the game after editing | **Not observed** — no device/game available | **Not observed** |
 
 ## Safety
 

@@ -64,6 +64,12 @@ class SaveStore(private val context: Context) {
         return target
     }
 
+    /** Reads a document chosen through the storage access framework. */
+    fun readUri(uri: Uri): ByteArray = context.contentResolver.openInputStream(uri).use { input ->
+        requireNotNull(input) { "The selected document could not be opened." }
+        input.readBytes()
+    }
+
     fun importBytes(bytes: ByteArray, name: String): File {
         val target = File(savesDir, uniqueName(sanitise(name)))
         target.writeBytes(bytes)

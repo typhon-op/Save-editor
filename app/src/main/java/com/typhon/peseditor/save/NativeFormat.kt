@@ -1,0 +1,489 @@
+package com.typhon.peseditor.save
+
+import com.typhon.peseditor.pes.GameProfile
+
+/**
+ * Reader/writer for the save files produced by the native Android recompilation ports
+ * (com.pes2017.recomp / com.pes2018.recomp).
+ *
+ * The ports emulate the Xbox 360 content device as a plain directory: one folder per
+ * content package under `saves/`, holding the package record (`.xcontent`), the
+ * dashboard thumbnail (`data.png`), a description (`data.inf`) and the guest save file
+ * (`data.bin`). No STFS container and no console RSA signature is involved, so `data.bin`
+ * is the raw file the title wrote through `save0:`.
+ *
+ * That file is NOT an encrypted PES payload (the format pesXdecrypter handles). It starts
+ * with an 80-byte header followed by plaintext tables:
+ *
+ * ```
+ * 0x00  u32 LE  save type          0x0A = Master League, 0x0B = Become a Legend, 0x10 = System
+ * 0x04  u32 BE  header size        0x00000050
+ * 0x08  u32 BE  declared file size (fixed per save type; equals size-0x50 for system data)
+ * 0x0C  u32 BE  size tag           10000 (0x2710)
+ * 0x20  u32 LE  version marker     25 -> PES 2017, 67/80/81 -> PES 2018
+ * 0x30  32 B    opaque integrity block written by the title (never rewritten here)
+ * 0x50  ...     team table, 1312-byte records: BE32 id, 46-byte name at +4,
+ *               short name at +0x4A
+ * ```
+ *
+ * The team table and the player name table were recovered from the two retail-style
+ * backups supplied for this work (PES 2017 and PES 2018, Android ports); both games use the
+ * same record strides. Fields that are not decoded (attributes, budgets, contracts) are
+ * never offered for editing.
+ */
+object NativeFormat {
+
+    const val HEADER_SIZE = 0x50
+
+    const val TYPE_OFFSET = 0x00
+    const val HEADER_TAG_OFFSET = 0x04
+    const val HEADER_TAG = 0x50
+    const val DECLARED_SIZE_OFFSET = 0x08
+    const val SIZE_TAG_OFFSET = 0x0C
+    const val SIZE_TAG = 10_000
+    const val VERSION_OFFSET = 0x20
+    const val INTEGRITY_OFFSET = 0x30
+    const val INTEGRITY_SIZE = 32
+
+    const val TEAM_BASE = 0x50
+    const val TEAM_STRIDE = 0x520
+    const val TEAM_ID = 0x00
+    const val TEAM_NAME = 0x04
+    const val TEAM_NAME_BYTES = 46
+    const val TEAM_SHORT = 0x4A
+    const val TEAM_SHORT_BYTES = 6
+
+    const val PLAYER_STRIDE = 632
+    const val PLAYER_NAME = 0x84
+    const val PLAYER_NAME_BYTES = 46
+    const val PLAYER_SEED_RECORDS = 24
+
+    const val MAX_TEAMS = 4000
+    const val MAX_PLAYERS = 20_000
+
+    /** Declared sizes seen in the retail saves, used as a second version fingerprint. */
+    private val DECLARED_BY_VERSION = mapOf(
+        25 to 0xEC19EC,
+        80 to 0xF52320,
+        81 to 0xF52320
+    )
+
+    fun readLe32(data: ByteArray, offset: Int): Long {
+        var v = 0L
+        for (i in 0 until 4) v = v or ((data[offset + i].toLong() and 0xFF) shl (8 * i))
+        return v
+    }
+
+    fun readBe32(data: ByteArray, offset: Int): Long {
+        var v = 0L
+        for (i in 0 until 4) v = (v shl 8) or (data[offset + i].toLong() and 0xFF)
+        return v
+    }
+
+    /** True when the buffer carries the native-port save header. */
+    fun isNative(data: ByteArray): Boolean = probe(data) is NativeProbe.Match
+
+    /**
+     * Structural probe: checks every fixed marker before any table is trusted.
+     * Returns the reason for a rejection so the import report can explain it.
+     */
+    fun probe(data: ByteArray): NativeProbe {
+        if (data.size < HEADER_SIZE + TEAM_STRIDE) {
+            return NativeProbe.Reject("only ${data.size} bytes, smaller than a native save header and one team record")
+        }
+        if (readBe32(data, HEADER_TAG_OFFSET) != HEADER_TAG.toLong()) {
+            return NativeProbe.Reject(
+                "header size marker is 0x%08X, expected 0x50".format(readBe32(data, HEADER_TAG_OFFSET))
+            )
+        }
+        if (readBe32(data, SIZE_TAG_OFFSET) != SIZE_TAG.toLong()) {
+            return NativeProbe.Reject(
+                "size tag is %d, expected 10000".format(readBe32(data, SIZE_TAG_OFFSET))
+            )
+        }
+        val declared = readBe32(data, DECLARED_SIZE_OFFSET)
+        if (declared !in 0x100L..(256L * 1024 * 1024)) {
+            return NativeProbe.Reject("declared size %d is not plausible".format(declared))
+        }
+        val version = readLe32(data, VERSION_OFFSET).toInt()
+        val game = gameFor(version)
+            ?: return NativeProbe.Reject(
+                "version marker $version is not a known PES 2017 (25) or PES 2018 (67/80/81) marker"
+            )
+
+        val typeCode = readLe32(data, TYPE_OFFSET).toInt()
+        val type = NativeSaveType.from(typeCode)
+        val expected = DECLARED_BY_VERSION[version]
+        val sizeEvidence = when {
+            expected == null -> "declared size $declared"
+            type == NativeSaveType.SYSTEM -> "declared size $declared matches the payload length"
+            declared == expected.toLong() -> "declared size 0x%X matches the %s table".format(declared, game.displayName)
+            else -> "declared size 0x%X differs from the usual 0x%X".format(declared, expected)
+        }
+        return NativeProbe.Match(
+            NativeHeader(
+                type = type,
+                versionMarker = version,
+                declaredSize = declared,
+                headerSize = HEADER_TAG,
+                game = game,
+                gameEvidence = "version marker $version -> ${game.displayName}; $sizeEvidence",
+                integrity = data.copyOfRange(INTEGRITY_OFFSET, INTEGRITY_OFFSET + INTEGRITY_SIZE)
+            )
+        )
+    }
+
+    fun gameFor(version: Int): GameProfile? = when (version) {
+        25 -> GameProfile.PES2017
+        67, 80, 81 -> GameProfile.PES2018
+        else -> null
+    }
+
+    /** Reads a fixed-width, NUL-terminated name field. */
+    fun decodeName(data: ByteArray, offset: Int, width: Int): String {
+        if (offset < 0 || offset >= data.size) return ""
+        val end = minOf(offset + width, data.size)
+        var stop = offset
+        while (stop < end && data[stop] != 0.toByte()) stop++
+        if (stop <= offset) return ""
+        val slice = data.copyOfRange(offset, stop)
+        val utf8 = String(slice, Charsets.UTF_8)
+        return if (utf8.contains('\uFFFD')) String(slice, Charsets.ISO_8859_1) else utf8
+    }
+
+    fun isPlausibleName(value: String): Boolean {
+        if (value.length !in 2..45) return false
+        if (value.contains('\uFFFD')) return false
+        if (value.none { it.isLetter() }) return false
+        return value.all { it.code >= 32 && it.code != 127 }
+    }
+
+    internal fun writeText(dst: ByteArray, offset: Int, width: Int, value: String) {
+        for (i in 0 until width) {
+            if (offset + i < dst.size) dst[offset + i] = 0
+        }
+        val encoded = value.toByteArray(Charsets.UTF_8)
+        val copy = minOf(encoded.size, width - 1)
+        System.arraycopy(encoded, 0, dst, offset, copy)
+    }
+
+    /** Short names keep the title's layout: text, NUL terminator, then 0xFF padding. */
+    internal fun writeShortName(dst: ByteArray, offset: Int, value: String) {
+        for (i in 0 until TEAM_SHORT_BYTES) {
+            if (offset + i < dst.size) dst[offset + i] = 0xFF.toByte()
+        }
+        val encoded = value.toByteArray(Charsets.UTF_8)
+        val copy = minOf(encoded.size, TEAM_SHORT_BYTES - 1)
+        System.arraycopy(encoded, 0, dst, offset, copy)
+        if (offset + copy < dst.size) dst[offset + copy] = 0
+    }
+}
+
+enum class NativeSaveType(val code: Int, val label: String, val editable: Boolean) {
+    MASTER_LEAGUE(10, "Master League", true),
+    BECOME_A_LEGEND(11, "Become a Legend", true),
+    SYSTEM(16, "System data / settings", false),
+    OTHER(-1, "Unknown save type", false);
+
+    companion object {
+        fun from(code: Int): NativeSaveType = entries.firstOrNull { it.code == code } ?: OTHER
+    }
+}
+
+data class NativeHeader(
+    val type: NativeSaveType,
+    val versionMarker: Int,
+    val declaredSize: Long,
+    val headerSize: Int,
+    val game: GameProfile?,
+    val gameEvidence: String,
+    val integrity: ByteArray
+) {
+    val gameLabel: String get() = game?.displayName ?: "Unknown PES build"
+    val readable: Boolean get() = game != null && type != NativeSaveType.OTHER
+}
+
+sealed class NativeProbe {
+    data class Match(val header: NativeHeader) : NativeProbe()
+    data class Reject(val reason: String) : NativeProbe()
+}
+
+class NativeTeam(
+    val index: Int,
+    val offset: Int,
+    val id: Long,
+    initialName: String,
+    initialShort: String
+) {
+    val originalName: String = initialName
+    val originalShort: String = initialShort
+    var name: String = initialName
+    var shortName: String = initialShort
+
+    val isDirty: Boolean get() = name != originalName || shortName != originalShort
+
+    fun revert() {
+        name = originalName
+        shortName = originalShort
+    }
+}
+
+class NativePlayer(
+    val index: Int,
+    val offset: Int,
+    val id: Long,
+    initialName: String
+) {
+    val originalName: String = initialName
+    var name: String = initialName
+    val isDirty: Boolean get() = name != originalName
+    fun revert() {
+        name = originalName
+    }
+}
+
+data class NativeVerification(
+    val ok: Boolean,
+    val issues: List<String>,
+    val changedBytes: Int,
+    val changedFields: Int,
+    val detail: String
+)
+
+/**
+ * One parsed native-port save file. Editing is limited to fields whose offsets were
+ * verified against real backups: team name, team short name and player name.
+ */
+class NativeSave private constructor(
+    val bytes: ByteArray,
+    val header: NativeHeader,
+    val teams: List<NativeTeam>,
+    val players: List<NativePlayer>,
+    val playerTableOffset: Int,
+    val notes: List<String>
+) {
+    val saveType: NativeSaveType get() = header.type
+    val game: GameProfile? get() = header.game
+    val changedCount: Int get() = teams.count { it.isDirty } + players.count { it.isDirty }
+
+    fun editedTeams(): List<NativeTeam> = teams.filter { it.isDirty }
+    fun editedPlayers(): List<NativePlayer> = players.filter { it.isDirty }
+
+    fun revertAll() {
+        teams.forEach { it.revert() }
+        players.forEach { it.revert() }
+    }
+
+    /** Rebuilds the payload. Only edited name fields are touched; every other byte is copied. */
+    fun applyChanges(): ByteArray {
+        val out = bytes.copyOf()
+        for (team in teams) {
+            if (team.name != team.originalName) {
+                NativeFormat.writeText(out, team.offset + NativeFormat.TEAM_NAME, NativeFormat.TEAM_NAME_BYTES, team.name)
+            }
+            if (team.shortName != team.originalShort) {
+                NativeFormat.writeShortName(out, team.offset + NativeFormat.TEAM_SHORT, team.shortName)
+            }
+        }
+        for (player in players) {
+            if (player.name != player.originalName) {
+                NativeFormat.writeText(out, player.offset + NativeFormat.PLAYER_NAME, NativeFormat.PLAYER_NAME_BYTES, player.name)
+            }
+        }
+        return out
+    }
+
+    /** Byte- and structure-level check of a rebuilt payload. */
+    fun verify(exported: ByteArray): NativeVerification {
+        val issues = ArrayList<String>()
+        if (exported.size != bytes.size) {
+            issues.add("Payload size changed (${bytes.size} -> ${exported.size})")
+        }
+        val probe = NativeFormat.probe(exported)
+        if (probe !is NativeProbe.Match) {
+            issues.add("Rebuilt file is no longer a native save: ${(probe as NativeProbe.Reject).reason}")
+            return NativeVerification(false, issues, 0, 0, "structure rejected")
+        }
+        if (probe.header.type != header.type) issues.add("Save type changed to ${probe.header.type.label}")
+        if (probe.header.game != header.game) issues.add("Detected game changed to ${probe.header.gameLabel}")
+        if (!probe.header.integrity.contentEquals(header.integrity)) {
+            issues.add("Opaque integrity block at 0x30 changed unexpectedly")
+        }
+
+        val reparsed = runCatching { parse(exported) }.getOrElse {
+            issues.add("Rebuilt file cannot be re-parsed: ${it.message}")
+            return NativeVerification(false, issues, 0, 0, "re-parse failed")
+        }
+        if (reparsed.teams.size != teams.size) {
+            issues.add("Team count changed (${teams.size} -> ${reparsed.teams.size})")
+        }
+        if (reparsed.players.size != players.size) {
+            issues.add("Player record count changed (${players.size} -> ${reparsed.players.size})")
+        }
+        for (team in editedTeams()) {
+            val again = reparsed.teams.getOrNull(team.index) ?: continue
+            if (again.name != team.name) issues.add("Team ${team.index} name did not survive (${again.name})")
+            if (again.shortName != team.shortName) issues.add("Team ${team.index} short name did not survive (${again.shortName})")
+        }
+        for (player in editedPlayers()) {
+            val again = reparsed.players.getOrNull(player.index) ?: continue
+            if (again.name != player.name) issues.add("Player ${player.index} name did not survive (${again.name})")
+        }
+
+        val allowed = editedRanges()
+        var changed = 0
+        var outside = 0
+        val limit = minOf(exported.size, bytes.size)
+        for (i in 0 until limit) {
+            if (exported[i] != bytes[i]) {
+                changed++
+                if (allowed.none { i in it }) outside++
+            }
+        }
+        if (outside > 0) issues.add("$outside byte(s) changed outside the edited name fields")
+
+        val fields = teams.sumOf { team ->
+            (if (team.name != team.originalName) 1 else 0) + (if (team.shortName != team.originalShort) 1 else 0)
+        } + players.count { it.name != it.originalName }
+        return NativeVerification(
+            ok = issues.isEmpty(),
+            issues = issues,
+            changedBytes = changed,
+            changedFields = fields,
+            detail = "${header.gameLabel} · ${header.type.label} · $fields edited field(s), $changed byte(s) rewritten"
+        )
+    }
+
+    private fun editedRanges(): List<IntRange> {
+        val ranges = ArrayList<IntRange>()
+        for (team in editedTeams()) {
+            ranges.add((team.offset + NativeFormat.TEAM_NAME) until (team.offset + NativeFormat.TEAM_NAME + NativeFormat.TEAM_NAME_BYTES))
+            ranges.add((team.offset + NativeFormat.TEAM_SHORT) until (team.offset + NativeFormat.TEAM_SHORT + NativeFormat.TEAM_SHORT_BYTES))
+        }
+        for (player in editedPlayers()) {
+            ranges.add((player.offset + NativeFormat.PLAYER_NAME) until (player.offset + NativeFormat.PLAYER_NAME + NativeFormat.PLAYER_NAME_BYTES))
+        }
+        return ranges
+    }
+
+    companion object {
+
+        /** Parses a native-port payload, or throws [SaveException] explaining why not. */
+        fun parse(bytes: ByteArray): NativeSave {
+            val probe = NativeFormat.probe(bytes)
+            if (probe is NativeProbe.Reject) throw SaveException("Unsupported native-port save: ${probe.reason}")
+            val header = (probe as NativeProbe.Match).header
+            val notes = ArrayList<String>()
+            notes.add(header.gameEvidence)
+            notes.add("Save type byte 0x%02X -> %s".format(header.type.code and 0xFF, header.type.label))
+
+            if (header.type == NativeSaveType.SYSTEM) {
+                val expected = bytes.size - NativeFormat.HEADER_SIZE
+                if (header.declaredSize != expected.toLong()) {
+                    throw SaveException(
+                        "Corrupted system data: header declares ${header.declaredSize} bytes but the file holds $expected."
+                    )
+                }
+                notes.add("System data: settings only, no team or player tables")
+                return NativeSave(bytes, header, emptyList(), emptyList(), -1, notes)
+            }
+
+            val teams = readTeams(bytes)
+            if (teams.size < 4) {
+                throw SaveException(
+                    "Corrupted native save: only ${teams.size} team record(s) could be read at 0x50."
+                )
+            }
+            notes.add("${teams.size} team records at 0x50 (stride 0x520)")
+
+            val playerBase = findPlayerTable(bytes, NativeFormat.TEAM_BASE + teams.size * NativeFormat.TEAM_STRIDE)
+            val players = ArrayList<NativePlayer>()
+            var tableOffset = -1
+            if (playerBase != null) {
+                tableOffset = playerBase
+                var index = 0
+                while (index < NativeFormat.MAX_PLAYERS) {
+                    val offset = playerBase + index * NativeFormat.PLAYER_STRIDE
+                    if (!recordOk(bytes, offset)) break
+                    players.add(
+                        NativePlayer(
+                            index = index,
+                            offset = offset,
+                            id = NativeFormat.readBe32(bytes, offset),
+                            initialName = NativeFormat.decodeName(bytes, offset + NativeFormat.PLAYER_NAME, NativeFormat.PLAYER_NAME_BYTES)
+                        )
+                    )
+                    index++
+                }
+                notes.add("${players.size} player name record(s) at 0x%X (stride 632)".format(tableOffset))
+            } else {
+                notes.add("No player name table located - team names are the only editable fields")
+            }
+            return NativeSave(bytes, header, teams, players, tableOffset, notes)
+        }
+
+        private fun readTeams(bytes: ByteArray): List<NativeTeam> {
+            val teams = ArrayList<NativeTeam>()
+            for (index in 0 until NativeFormat.MAX_TEAMS) {
+                val offset = NativeFormat.TEAM_BASE + index * NativeFormat.TEAM_STRIDE
+                if (offset + NativeFormat.TEAM_STRIDE > bytes.size) break
+                val name = NativeFormat.decodeName(bytes, offset + NativeFormat.TEAM_NAME, NativeFormat.TEAM_NAME_BYTES)
+                if (!NativeFormat.isPlausibleName(name)) break
+                val short = NativeFormat.decodeName(bytes, offset + NativeFormat.TEAM_SHORT, 4)
+                teams.add(
+                    NativeTeam(
+                        index = index,
+                        offset = offset,
+                        id = NativeFormat.readBe32(bytes, offset + NativeFormat.TEAM_ID),
+                        initialName = name,
+                        initialShort = short
+                    )
+                )
+            }
+            return teams
+        }
+
+        private fun idPairOk(data: ByteArray, offset: Int): Boolean {
+            if (offset < 0 || offset + 12 > data.size) return false
+            val first = NativeFormat.readBe32(data, offset)
+            if (first !in 1..50_000_000L) return false
+            return first == NativeFormat.readBe32(data, offset + 8)
+        }
+
+        private fun recordOk(data: ByteArray, offset: Int): Boolean {
+            if (offset < 0 || offset + NativeFormat.PLAYER_STRIDE > data.size) return false
+            if (!idPairOk(data, offset)) return false
+            return NativeFormat.isPlausibleName(
+                NativeFormat.decodeName(data, offset + NativeFormat.PLAYER_NAME, NativeFormat.PLAYER_NAME_BYTES)
+            )
+        }
+
+        /**
+         * Locates the player name table by requiring a run of consistent records, then
+         * extends the run in both directions. Structural only - never keyed on a filename.
+         */
+        private fun findPlayerTable(data: ByteArray, from: Int): Int? {
+            val stride = NativeFormat.PLAYER_STRIDE
+            val last = data.size - stride * NativeFormat.PLAYER_SEED_RECORDS
+            var offset = maxOf(from, 0)
+            while (offset <= last) {
+                if (idPairOk(data, offset)) {
+                    var ok = true
+                    for (i in 0 until NativeFormat.PLAYER_SEED_RECORDS) {
+                        if (!recordOk(data, offset + i * stride)) {
+                            ok = false
+                            break
+                        }
+                    }
+                    if (ok) {
+                        var base = offset
+                        while (base - stride >= from && recordOk(data, base - stride)) base -= stride
+                        return base
+                    }
+                }
+                offset += 4
+            }
+            return null
+        }
+    }
+}

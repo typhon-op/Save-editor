@@ -147,7 +147,7 @@ object SaveDetector {
 
 enum class SaveSource { XBOX360_PACKAGE, ZIP_ENTRY, RAW_FILE }
 
-class SaveException(message: String) : Exception(message)
+open class SaveException(message: String) : Exception(message)
 
 data class LoadedSave(
     val decoded: DecodedSave,

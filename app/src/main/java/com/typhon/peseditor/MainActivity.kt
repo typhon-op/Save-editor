@@ -51,8 +51,15 @@ class MainActivity : ComponentActivity() {
                 },
                 onExport = {
                     val base = state.session?.loaded?.displayName?.substringAfterLast('/')
-                        ?.substringBeforeLast('.') ?: "PES-EDIT"
-                    exportLauncher.launch("${base.ifBlank { "PES-EDIT" }}-TYPHON.pes")
+                        ?.substringBeforeLast('.')
+                        ?: state.nativeSourceName?.substringBeforeLast('.')
+                        ?: "PES-EDIT"
+                    val extension = when {
+                        state.native == null -> "pes"
+                        state.native?.archive == true -> "zip"
+                        else -> "bin"
+                    }
+                    exportLauncher.launch("${base.ifBlank { "PES-EDIT" }}-TYPHON.$extension")
                 },
                 onForceLandscape = {
                     requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE

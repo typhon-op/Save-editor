@@ -281,15 +281,76 @@ fun SaveManagerScreen(state: EditorState, accent: Color, onImport: () -> Unit, o
                 SectionHeader("Save manager", "Import · export · backup · restore", accent) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         NeonButton("Import", onImport, accent = accent)
-                        NeonButton("Export + verify", onExport, accent = accent, enabled = state.isOpen, filled = true)
+                        NeonButton("Export + verify", onExport, accent = accent, enabled = state.canExport, filled = true)
                     }
                 }
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Metric("Saves", "${state.saves.size}", accent)
                     Metric("Backups", "${state.backups.size}", accent)
-                    Metric("Edited", "${state.database?.changesCount() ?: 0}", accent)
-                    Metric("Verification", state.verification?.let { if (it.ok) "PASS" else "FAIL" } ?: "—", accent)
+                    Metric("Edited", "${state.editedCount}", accent)
+                    Metric(
+                        "Verification",
+                        state.nativeVerification?.let { if (it.ok) "PASS" else "FAIL" }
+                            ?: state.verification?.let { if (it.ok) "PASS" else "FAIL" }
+                            ?: "—",
+                        accent
+                    )
+                }
+            }
+
+            state.native?.let { backup ->
+                GlassPanel(Modifier.fillMaxWidth(), accent = accent) {
+                    SectionHeader(
+                        "Backup contents",
+                        "${backup.sourceName} · ${backup.packages.size} save package(s)",
+                        accent
+                    ) {
+                        NeonButton("Report", { state.showDiagnostics() }, accent = Cyber.TextMuted)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(backup.packages) { pkg ->
+                            val selected = state.nativePackage?.dataPath == pkg.dataPath
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(if (selected) accent.copy(alpha = 0.12f) else Cyber.Panel.copy(alpha = 0.5f))
+                                    .border(
+                                        1.dp,
+                                        if (selected) accent.copy(alpha = 0.55f) else Cyber.Border,
+                                        RoundedCornerShape(9.dp)
+                                    )
+                                    .clickable { state.selectNativePackage(pkg) }
+                                    .padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        pkg.label(),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = Cyber.Text,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        "${pkg.dataPath} · ${formatBytes(pkg.bytes.size.toLong())} · " +
+                                            "${pkg.save.teams.size} teams · ${pkg.save.players.size} players",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Cyber.TextMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Text(
+                                    if (selected) "OPEN" else "LOAD",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 10.sp),
+                                    color = accent
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -319,7 +380,30 @@ fun SaveManagerScreen(state: EditorState, accent: Color, onImport: () -> Unit, o
                 SectionHeader("Integrity", "Round-trip verification of the last export", accent)
                 Spacer(Modifier.height(8.dp))
                 val session = state.session
-                if (session == null) {
+                val native = state.nativeSession
+                if (session == null && native != null) {
+                    InfoRow("Detected game", native.pkg.save.header.gameLabel)
+                    InfoRow("Source", "Android native port")
+                    InfoRow("Save type", native.saveType.label)
+                    InfoRow("Package", native.pkg.dataPath.substringAfterLast('/'))
+                    InfoRow("Payload", formatBytes(native.save.bytes.size.toLong()))
+                    InfoRow("Edited fields", "${native.changedCount}")
+                    state.nativeVerification?.let { v ->
+                        InfoRow(
+                            "Last verification",
+                            if (v.ok) "PASSED · ${v.changedBytes} bytes rewritten" else "FAILED",
+                            if (v.ok) Cyber.Lime else Cyber.Magenta
+                        )
+                    }
+                    InfoRow("Container", "None - plain directory, no STFS")
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "Career tables are parsed structurally from the payload; export re-imports " +
+                            "the rebuilt archive and compares every edited field before writing.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Cyber.TextFaint
+                    )
+                } else if (session == null) {
                     Text("Open a save to inspect its container.", style = MaterialTheme.typography.bodyMedium, color = Cyber.TextMuted)
                 } else {
                     InfoRow("Detected game", session.profile.displayName)

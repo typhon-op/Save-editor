@@ -8,7 +8,7 @@ no native libraries (so it runs on any ARMv8.0-A device — nothing requires ARM
 
 ```
 Package        com.typhon.peseditor
-Version        1.0.0 (versionCode 1)
+Version        1.1.0 (versionCode 2)
 Min Android    7.0 / API 24
 Target         API 34
 Architecture   Universal, no NDK, no lib/ directory in the APK
@@ -31,6 +31,10 @@ Network        None — the app never opens a socket
 | Master League squads | Club squads are read from the team table and every squad player is editable |
 | Become a Legend | Your created player lives in the same table — search, select and edit |
 | Xbox 360 STFS (`CON `) packages | Read, extract, same-size in-place write, hash chain rebuilt |
+| **Android native port backups** (`saves/<package>/data.bin`) | Verified on two real backups — Master League, Become a Legend, system data |
+| Native career save teams | 498 (PES 2017) / 503 (PES 2018) real team names parsed and editable |
+| Native career save players | 534 / 509 player name records parsed and editable |
+| Native save attribute / budget editing | **Not decoded — shown as unavailable** |
 | Backups, restore, integrity check, byte/field comparison | Implemented and exercised by the engine tests |
 | Career budget, salaries, contracts, career stats | **Not decoded — deliberately not editable** |
 | RSA re-signing of the package | **Not possible without the console keyvault — not attempted** |
@@ -39,18 +43,27 @@ Anything the format does not expose is shown disabled or documented, never faked
 
 ## Save formats accepted
 
-Drop any of these on the Import button (SAF picker):
+Drop any of these on the Import button (SAF picker). The importer decides by signature and
+structure — never by filename:
 
-1. A raw Xbox 360 `CON `/`LIVE`/`PIRS` package exported by Horizon or a USB copy of the
+1. **Android native port backup ZIP** (the ports' *Settings → Game files → Back up saves*).
+   The archive is `saves/<PACKAGE>/{data.bin, data.inf, data.png, .xcontent}`; nested
+   folders and nested ZIPs are inspected too. Each package is classified as Master League,
+   Become a Legend or system data, and the game is identified from the save header.
+2. A raw Xbox 360 `CON `/`LIVE`/`PIRS` package exported by Horizon or a USB copy of the
    game's save (`EDIT00000000`, `SYSTEM`, Master League / BAL career containers).
-2. A ZIP archive containing one of the above.
-3. A decrypted raw `EDIT` payload (for example from 4ccEditor).
+3. A ZIP archive containing one of the above, or a whole extracted save tree.
+4. A single save file selected directly (`data.bin` from a native package, or a decrypted
+   raw `EDIT` payload from 4ccEditor).
 
-Career (`ML00000000`, `BL00000000`) and `SYSTEM` containers are recognised at container
-level: they can be imported, backed up, compared and exported unchanged, but their
-internal career records are not part of the decoded edit payload. Attempting to open
-their contents as a player database is refused with a confidence score instead of
-producing garbage.
+Native-port career saves are parsed for real: team names, short names and player name
+records are read from the plaintext tables inside `data.bin`, and those fields are the
+ones the editor offers to write. Attribute and finance tables are not decoded, so they are
+shown as unavailable rather than guessed.
+
+A ZIP is never handed to the PES decryption routine as if its own header were a save
+header. Every rejection carries a technical report: which files were found, which were
+accepted, and the exact structural reason the others were refused.
 
 ## Using it
 
@@ -67,15 +80,20 @@ backup never overwrites the edited file.
 
 ## Honest limitations
 
-- **No console testing.** The engine is verified by JVM tests and a compiled C reference,
-  but no Xbox 360 was available to load an exported save in-game. Treat the first export
-  as something to test on a copy.
+- **No device testing.** Import and export logic is verified by JVM tests, including the
+  two real native-port backups, but there was no Android device or emulator in the build
+  environment to launch the app. Treat the first export as something to test on a copy.
+- **No console testing.** No Xbox 360 was available to load an exported save in-game.
 - **RSA signature.** Xbox 360 packages carry a signature made with the console's private
   key. The hash chain (L1/L2/master + header SHA-1) is rebuilt, but re-signing is
   impossible without the keyvault. Save editors on this platform normally handle this by
   re-signing with a keyvault on PC; that is a documented gap here, not a hidden one.
-- **Career internals.** Budgets, wages, contracts and career statistics live in blocks
-  whose layout has no public reverse-engineering. They are not guessed.
+- **Career internals.** Budgets, wages, contracts, attributes and career statistics in
+  native career saves live in tables whose layout is not decoded. They are not guessed.
+- **Native save integrity block.** The 32 bytes at offset `0x30` of a native save change
+  with the save but their derivation is unknown (it is not SHA-256/MD5 of the payload).
+  The editor preserves it unchanged and only rewrites name fields, so edits do not disturb
+  it — but in-game acceptance of an edited career save has not been observed.
 - **Files must not change size** inside an STFS package; a size-changing write is rejected
   rather than corrupting the container.
 - **Text is Latin-1** in the game's fixed fields; the editor warns implicitly by
@@ -99,7 +117,8 @@ each other.
 
 ## Tests
 
-`./gradlew :app:testDebugUnitTest` — **17 tests, all passing**:
+`./gradlew :app:testDebugUnitTest` — **35 tests, all passing** (17 of them are the original
+engine tests, 18 are new import-format tests):
 
 - `PesLayoutTest` (5) — differential decode of PES 2017 and PES 2018 fixtures against a
   compiled copy of the reference decoder: every numeric field, skill, COM style, position,
@@ -110,6 +129,13 @@ each other.
 - `SessionRoundTripTest` (3) — the exact UI path: import → edit → rebuild → verify →
   reopen → compare, for both games; no-op export is byte-identical; revert restores the
   original record.
+- `NativeImportTest` (13) — native-port header detection, both PES 2018 version markers,
+  nested folders and nested ZIPs, individual file import, empty/corrupted/unrelated
+  archives, rejected-candidate reporting, name truncation, and a full edit → rebuild →
+  re-import round trip on a synthetic backup.
+- `RealBackupFixtureTest` (4) — the two supplied backups: real team and player counts,
+  known team/player names, edit round trip verified byte for byte, and a no-op export that
+  is byte identical. Skips automatically when the private archives are absent.
 
 Details in [docs/VERIFICATION.md](docs/VERIFICATION.md).
 

@@ -67,6 +67,7 @@ fun TyphonRoot(
                                 Screen.HOME -> HomeScreen(state, state.accent.color, onImport) { entry ->
                                     state.openFile(entry.file)
                                 }
+                                Screen.CAREER -> CareerScreen(state, state.accent.color, onExport)
                                 Screen.MASTER_LEAGUE -> MasterLeagueScreen(state, state.accent.color)
                                 Screen.LEGEND -> LegendScreen(state, state.accent.color)
                                 Screen.PLAYER_DB -> PlayerDatabaseScreen(state, state.accent.color)
@@ -108,14 +109,28 @@ fun TyphonRoot(
                 }
             }
 
+            DiagnosticsDialog(state)
+
             state.lastError?.let { error ->
                 AlertDialog(
                     onDismissRequest = { state.clearError() },
                     title = { Text("Could not complete that action", color = Cyber.Text) },
                     text = { Text(error, color = Cyber.TextMuted) },
                     confirmButton = {
-                        TextButton(onClick = { state.clearError() }) {
-                            Text("OK", color = state.accent.color)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (state.diagnostics.isNotEmpty()) {
+                                TextButton(
+                                    onClick = {
+                                        state.clearError()
+                                        state.showDiagnostics()
+                                    }
+                                ) {
+                                    Text("TECHNICAL REPORT", color = Cyber.Purple)
+                                }
+                            }
+                            TextButton(onClick = { state.clearError() }) {
+                                Text("OK", color = state.accent.color)
+                            }
                         }
                     },
                     containerColor = Cyber.Panel
@@ -225,9 +240,19 @@ private fun TopBar(state: EditorState, accent: Color, onImport: () -> Unit, onEx
             )
             Spacer(Modifier.width(12.dp))
         }
+        state.nativeSession?.let { native ->
+            Text(
+                "${native.pkg.save.header.gameLabel} · ${native.saveType.label} · ${native.changedCount} edited",
+                style = MaterialTheme.typography.labelMedium,
+                color = accent,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.width(12.dp))
+        }
         NeonButton("Import", onImport, accent = accent)
         Spacer(Modifier.width(8.dp))
-        NeonButton("Export", onExport, accent = accent, enabled = state.isOpen, filled = true)
+        NeonButton("Export", onExport, accent = accent, enabled = state.canExport, filled = true)
     }
 }
 

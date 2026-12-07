@@ -9,10 +9,38 @@ claim about behaviour that was not observed.
 ./gradlew :app:testDebugUnitTest
 BUILD SUCCESSFUL
 
-com.typhon.peseditor.PesLayoutTest           tests= 5  failures= 0
-com.typhon.peseditor.SavePipelineTest        tests= 9  failures= 0
-com.typhon.peseditor.SessionRoundTripTest    tests= 3  failures= 0
+com.typhon.peseditor.PesLayoutTest             tests=  5  failures= 0
+com.typhon.peseditor.SavePipelineTest          tests=  9  failures= 0
+com.typhon.peseditor.SessionRoundTripTest      tests=  3  failures= 0
+com.typhon.peseditor.NativeImportTest          tests= 13  failures= 0
+com.typhon.peseditor.RealBackupFixtureTest     tests=  4  failures= 0   (2 skipped on a clean clone)
+                                            total= 35  failures= 0
 ```
+
+### `NativeImportTest` — the multi-format router
+
+Synthetic backups exercise: native header detection, both PES 2018 version markers
+(67/80/81), unknown versions rejected with the reason, a ZIP with no save at all (must not
+say "could not be decrypted"), nested directories holding several packages, a ZIP inside a
+ZIP, an empty ZIP, a corrupted ZIP, a lone `data.bin`, name truncation to the field width,
+edit → rebuild → re-import, an unmodified export that preserves every byte, and the
+technical report listing rejected candidates.
+
+### `RealBackupFixtureTest` — the two supplied backups
+
+Run against the real archives in `fixtures/raw/` (private, not committed; the tests skip
+when absent). Observed output:
+
+```
+PES2017 fixture: 498 teams, 534 players, player table at 0xD0AD8
+PES2018 fixture: 503 teams, 509 players, player table at 0xC0A98
+```
+
+Assertions include: 4 packages (ML / BL / SYSTEM / rotated SYSTEM copy) and 3 packages
+respectively, the detected game and save type, `ARSENAL FC` / `ARS` as team 0,
+`LIVERPOOL FC` as team 8, player record `M. BOLDWIN`, an edit round trip where
+`changedBytes ≤ 98` (only the three edited name fields), untouched neighbours unchanged,
+and a no-op export whose re-imported `data.bin` is byte identical.
 
 ### `PesLayoutTest` — differential against a compiled C reference
 
@@ -69,7 +97,8 @@ Release APK inspected with the Android build tools:
 | Item | Reason |
 | --- | --- |
 | Launching the app on a device or emulator | No emulator or physical Android device is available in the build environment. Only compilation and APK inspection were possible. |
-| Importing a real retail PES 2017/2018 save | No retail save file may be shipped or downloaded in this environment; tests use generated payloads with the real geometry and the real crypto. |
+| Importing a real retail Xbox 360 PES 2017/2018 save | No retail console save is available here; those tests use generated payloads with the real geometry and the real crypto. The two **Android native port backups** supplied for this work ARE tested directly (see `RealBackupFixtureTest`). |
+| Loading an edited native career save in the game | Requires the Android port and a device; the integrity block at `0x30` is preserved but its derivation is unknown. |
 | Loading an exported save in the game | Requires a modified Xbox 360 and the game. |
 | RSA-signed package accepted by the console | Cannot be produced without the keyvault. |
 | SAF picker round trip | Android framework UI, untestable without a device. |

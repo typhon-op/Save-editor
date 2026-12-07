@@ -14,3 +14,8 @@ local.properties
 
 # Toolchain downloads (JDK + Android SDK used only for local builds)
 tools/
+
+# Private save fixtures (real user backups - never commit)
+fixtures/raw/
+fixtures/x17/
+fixtures/x18/
