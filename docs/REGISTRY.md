@@ -58,7 +58,8 @@ JAVA_HOME=$HOME/jdk17 ANDROID_HOME=$HOME/android-sdk ./gradlew --no-daemon \
 | `pair_probe.py` | context-anchored binding with a plaintext (entropy) filter |
 | `pair_align.py` | block-level alignment for saves that drifted |
 | `hash_join.py` | two-sided hash join, finds a shifted field |
-| `decompress_chunks.py` | walks the 18-chunk zlib tail, writes the inflated payload |
+| `decompress_chunks.py` | walks the 18-chunk zlib tail (12-byte trailers between streams), writes the inflated payload |
+| `roster_decode.py` | read-only decoder: inflates in memory, locates the 9,408 player records, prints the verified field map, `--check` verification suite, `--attribute-audit` |
 
 `fixtures/raw/` is git-ignored, so these scripts need the archives placed there first (layout in
 [SAVE_FORMAT.md](SAVE_FORMAT.md)).
@@ -94,7 +95,8 @@ byte-identical duplicates of the neighbouring `BL`/`ML` files.
 
 ## Derived payloads — not in Git (reproducible)
 
-`audit/decompress_chunks.py <data.bin> <out.bin>` inflates the 18-chunk tail to 4,718,592 bytes:
+`audit/decompress_chunks.py <data.bin> <out.bin>` inflates the 18-stream tail to 4,711,392 bytes
+(17 × 262,144 + 254,944):
 
 | Payload | SHA-256 |
 | --- | --- |

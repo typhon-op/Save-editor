@@ -68,8 +68,8 @@ there is no STFS container and no RSA signature.
 | Edit team name, short name, player name | Verified round trip | Verified round trip |
 | Export rebuilds the archive | Verified — re-imported and compared | Verified |
 | Untouched data preserved | Verified — only edited fields differ | Verified — no-op export byte identical |
-| Player attributes / skills | Not decoded (unavailable) | Not decoded (unavailable) |
-| Budget, wages, contracts, career stats | Not decoded (unavailable) | Not decoded (unavailable) |
+| Player attributes / skills | Records located read-only; attribute columns **unbound** | Same |
+| Budget, wages, contracts, career stats | Not decoded — values absent from payload under all encodings tried | Same |
 | Integrity block at 0x30 | Preserved unchanged (derivation unknown) | Preserved unchanged |
 | Accepted by the game after editing | **Not observed** — no device/game available | **Not observed** |
 

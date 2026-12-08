@@ -170,9 +170,13 @@ The APK is deliberately **unsigned** (no `META-INF/*.SF`, `apksigner verify` rep
   covered only by source review and the JVM engine tests, not by a UI test.
 - **No console/in-game test.** An edited save has not been loaded by the game itself.
 - **Attributes, money and Followers are not decoded** and are shown with honest statuses.
-  The career save *does* carry the roster, but inside an 18-chunk zlib stream that inflates to
-  4,718,592 bytes and that the engine never opens; the plaintext staff table is all it reads.
-  Two paired saves were diffed and none of the four target fields could be bound (see
+  The career save *does* carry the roster, but inside an 18-stream zlib tail that inflates to
+  4,711,392 bytes and that the engine never opens; the plaintext staff table is all it reads.
+  The payload has since been decoded read-only (`audit/roster_decode.py`): 9,408 player records
+  of 224 bytes, with name, short name, club id and contract expiry confirmed on all eight
+  supplied saves — but the numeric block in those records is shared across players and no
+  column behaves like a 1…99 attribute, so **no attribute column is bound**. Two paired saves
+  were diffed and none of the four target fields could be bound either (see
   [docs/AUDIT.md](docs/AUDIT.md) §10), so a clean pair — edit only, no match played — is still
   needed before those editors can exist.
 - **UI wording lags the audit**: screens still say "Player database" for the staff table. The

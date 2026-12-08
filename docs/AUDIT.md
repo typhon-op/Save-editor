@@ -178,15 +178,25 @@ Tools written for the attempt, all under `audit/`:
 | `pair_probe.py` | context-anchored binding with a plaintext (entropy) filter |
 | `pair_align.py` | block-level alignment, for saves that drifted |
 | `hash_join.py` | two-sided hash join on the leading context, so a shifted field is still found |
-| `decompress_chunks.py` | walks the 18-chunk zlib tail and writes the inflated 4,718,592-byte payload |
+| `decompress_chunks.py` | walks the 18-stream zlib tail and writes the inflated 4,711,392-byte payload |
+| `roster_decode.py` | read-only decode of that payload: record locator, verified field map, `--check` suite |
 
 Findings:
 
-1. **The roster is compressed.** Every save ends in 18 independent zlib streams of 262,144 bytes
-each; the inflated payload contains 17,704 player names in plain text. Attributes therefore live
-in the payload, not in the plaintext record area. This is a format fact, recorded in
+1. **The roster is compressed.** Every save ends in 18 independent zlib streams (17 × 262,144 B
+plus a final 254,944 B, 4,711,392 B total); the inflated payload contains 17,704 player names in
+plain text. Attributes therefore live in the payload, not in the plaintext record area. This is
+a format fact, recorded in
 [SAVE_FORMAT.md](SAVE_FORMAT.md#chunked-zlib-tail-where-the-roster-actually-lives); it does not
 by itself expose an attribute offset.
+
+   The payload was then decoded read-only (`audit/roster_decode.py`): 9,408 records of 224 bytes
+   with the id, name, short name, club id and contract expiry confirmed on all eight saves. The
+   attribute question is answered negatively for this array — its 48-byte block at `+0x49` takes
+   only ~200 distinct values over 9,408 records and no column is confined to 1…99, so it is not a
+   per-player stat table; the only per-player bytes are a high-entropy 48-byte block with no
+   known plaintext. **Attributes remain UNBOUND** (details in
+   [SAVE_FORMAT.md](SAVE_FORMAT.md#where-the-attributes-are-not)).
 2. **Neither ML budget is stored as a number.** Both values are absent from the plaintext area and
 from the inflated payload under every encoding and scale tried. They are derived or encoded.
 3. **Swerve 2017** has exactly one plaintext 84 → 85 (`0x9BA683`), which is the last sample of a

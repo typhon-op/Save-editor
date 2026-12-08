@@ -185,32 +185,72 @@ control is enabled.
 ## Chunked zlib tail: where the roster actually lives
 
 Measured on all eight paired files (2017 and 2018, ML and BAL). After the plaintext record area
-every save carries a run of **independent zlib streams**. Each inflates to exactly 262,144 bytes
-and there are always 18 of them, so the payload is a fixed 4,718,592 bytes in every save of both
-games:
+every save carries a run of **independent zlib streams** separated by 12-byte trailers:
 
-| Save | stream starts | chunks | inflated payload |
+| Save | first stream | streams | inflated payload |
 | --- | --- | --- | --- |
-| PES 2017 ML and BAL | `0xA43678` | 18 | 4,718,592 B |
-| PES 2018 ML and BAL | `0xAD3FAC` | 18 | 4,718,592 B |
+| PES 2017 ML and BAL | `0xA43678` | 18 | 4,711,392 B |
+| PES 2018 ML and BAL | `0xAD3FAC` | 18 | 4,711,392 B |
 
-Stream boundaries move between saves because each chunk compresses to a different size
-(73 KB – 84 KB), so an offset inside a chunk is only stable *after* inflation.
-`audit/decompress_chunks.py` walks the run and writes the concatenated payload:
+Seventeen streams inflate to 262,144 B each and the last to 254,944 B, so the payload is
+**4,711,392 bytes** in every save of both games. Stream boundaries move between saves because
+each chunk compresses to a different size (73 KB – 84 KB), so an offset inside a chunk is only
+stable *after* inflation, and the walk to the next stream has to skip the 12-byte trailer.
+
+`audit/decompress_chunks.py` writes the concatenated payload;
+`audit/roster_decode.py` decodes it directly from a save, in memory, and verifies the result:
 
 ```
 python3 audit/decompress_chunks.py fixtures/raw/pairs/p17/s1/saves/BL00000000/data.bin out.bin
+python3 audit/roster_decode.py fixtures/raw/pairs/p17/s1/saves/BL00000000/data.bin --check
 ```
 
-The payload is the **roster database**. It holds the player names in plain text (17,704 distinct
-ASCII strings in the 2017 BAL payload — `P. MERTESACKER`, `L. KOSCIELNY`, `A. RAMSEY`, …)
-together with compact 16-bit stat pairs and a high-entropy per-player block that is not plain
-text.
+The payload is the **roster database**: a header, a fixed-stride array of player records, and a
+trailing area that is mostly unused slots. It holds the player names in plain text (17,704
+distinct ASCII strings in the 2017 BAL payload — `P. MERTESACKER`, `L. KOSCIELNY`, `A. RAMSEY`, …).
 
-Consequence for the editor: **player attributes are not in the plaintext record area the engine
-currently parses.** Reading or writing them requires inflating the 18 chunks, locating the
-record inside the payload and re-compressing the stream. The engine does not do that yet, which
-is why the attribute editors stay disabled.
+### Player record array (decoded, read-only)
+
+| | Value |
+| --- | --- |
+| Records per payload | **9,408** (both games, ML and BAL) |
+| Stride | 224 bytes |
+| First record | `0x110` (2017), `0x10C` (2018) |
+| Locator | 4-byte id repeated at `+0x00`/`+0x04`, then a NUL-padded name at `+0x08` |
+
+Fields, relative to a record base, each reproduced by `roster_decode.py --check` on all eight
+supplied saves:
+
+| Offset | Size | Meaning | Status |
+| --- | --- | --- | --- |
+| `+0x00` | u32 BE | record id, repeated at `+0x04` | confirmed (9,408 unique) |
+| `+0x08` | 46 B | name, UTF-8, NUL padded to the field end | confirmed |
+| `+0x36` | 19 B | short name, UTF-8, NUL padded | confirmed (substring of the name for 8,938/9,408) |
+| `+0x49` | 48 B | 12 × 4-byte entries, `ff ff` terminated | present, **meaning unresolved** |
+| `+0x7A` | u16 BE | club id, `0xFFFF` = no club | confirmed as a grouping id |
+| `+0x80` | date | u16 BE year, u8 month, u8 day | confirmed expiry (day always 31, month 1 or 8, years 2017–2022) |
+| `+0xB0` | 48 B | per-record high-entropy block | present, **not decoded** |
+
+Caveat on the club id: records are grouped club by club (Arsenal = `0x65` = 101 for 27
+consecutive records, then 4071, …) and the value is stable inside a run, but the record's key
+space is not the plaintext team table's key set, so the exact mapping to a team name is
+**not** established.
+
+### Where the attributes are not
+
+The bytes that at first looked like stat columns are not per-player data. Measured on the 2017
+BAL payload over all 9,408 records:
+
+- the 48-byte block at `+0x49` takes only **200 distinct values** (the most common covers 528
+  records, and 114 of 379 clubs share one value across their whole squad);
+- **no** byte column and **no** 16-bit BE column has ≥40 distinct values confined to 1…99,
+  which is the signature of a game attribute column;
+- the only bytes unique to each record are the 48-byte block at `+0xB0` (6.24 bits/byte,
+  9,408 distinct of 9,408), and nothing in the supplied saves is a known plaintext for it.
+
+So **player attributes are not bound**, and no attribute editor is enabled. Reading or writing
+them needs either a clean paired save that changes one attribute, or a decryption/known-plaintext
+path for that trailing block. `roster_decode.py --attribute-audit` prints these numbers.
 
 ## Paired-save binding results (batch 2)
 
