@@ -255,6 +255,47 @@ UI: the mentality pads (`"label": "ATTACK"`, `mentality_atk`), extra buttons ("A
 Dribble"). PES's attribute names live in the game's data packs, which are not in the APK, so the
 port APK cannot name the columns of the roster record.
 
+### Hunting the save writer inside `libpes17.so`
+
+The recompiled game keeps its PPC addresses as symbol names (`sub_832D18F0` is guest function
+`0x832D18F0`), so direct call sites can be attributed to a guest function even without source
+names. `audit/callgraph.py` does that (`owner`, `callers`, `disasm` modes). What it established
+(2026-12-08):
+
+| Guest function | Size | What it is |
+| --- | --- | --- |
+| `sub_832D18F0` | 212 B | the **only** wrapper that calls `__imp__XamContentCreateEx`; sole caller is `sub_832D1A28` |
+| `sub_832D1A28` | 164 B | content-open wrapper: sets the guest state word, marshals args, returns the handle |
+| `sub_832D1AB0` | 572 B | write helper — two `NtWriteFile` calls, reached from 16 sites in 13 functions |
+| `sub_832D6C70` | 2,720 B | `NtCreateFile` + `NtWriteFile` in one function (create-then-write) |
+
+Six call sites, in five functions, call the content-open wrapper (`sub_82EDD710`,
+`sub_824FBA90` twice, `sub_83079F60`, `sub_8310AD18`, `sub_8310B2D8`); sixteen call sites, in
+thirteen functions, call the write helper. None of them carries a name, a string, or a
+recognisable serializer shape, and the searches below found no handle on the one that lays out
+the `0x50` header and the chunk index:
+
+- the chunk size `262144` is materialised by a `MOVZ` in 88 places, but **none** of them is
+  inside any save function traced above, so the writer does not carry the chunk size as a code
+  constant — it is loaded from memory or derived from the payload length;
+- the zlib header byte pair actually used (`78 DA`) appears in **no** `MOVZ` at all; the five
+  `789C` immediates sit in four guest functions (`sub_831D785C`, `sub_831D787C`, `sub_83277870`,
+  `sub_835F7878`), none of which is among the save call sites;
+- the sizes are not usable as addressable literals either: `4711392` (`0x47E000`) occurs once in
+  `.rodata`, at an unaligned offset inside a larger blob, and `0x40000` is too common to
+  discriminate (52 aligned `u32` occurrences).
+
+So the writer is one of those sixteen call sites and cannot yet be named. What the `0x30` block
+is has therefore **not** been established; the export path keeps copying it byte-for-byte.
+
+Two further measured negatives narrow it down without settling it:
+
+- the 32 bytes occur **exactly once** in each file, so they are not a copy of another field of
+  the same save (checked all 16 `data.bin` files);
+- all sixteen differ from each other, including ML and SYSTEM written in the same session, so the
+  block is per-save rather than a console, device or user identifier — it is either derived from
+  the save's content or a fresh nonce per write.
+
 ### How the file was obtained (for repeats)
 
 Gofile's API refuses folder listing for guest accounts (`{"status":"error-notPremium"}`; the

@@ -59,6 +59,7 @@ JAVA_HOME=$HOME/jdk17 ANDROID_HOME=$HOME/android-sdk ./gradlew --no-daemon \
 | `pair_align.py` | block-level alignment for saves that drifted |
 | `hash_join.py` | two-sided hash join, finds a shifted field |
 | `decompress_chunks.py` | walks the 18-chunk zlib tail (each stream preceded by a 12-byte index entry), writes the inflated payload |
+| `callgraph.py` | `owner` / `callers` / `disasm` for the port's `libpes17.so`: maps a direct call site to the enclosing guest function (`sub_832D18F0` = guest `0x832D18F0`) |
 | `roster_decode.py` | read-only decoder: inflates in memory, locates the 9,408 player records, prints the verified field map, `--check` verification suite, `--attribute-audit` |
 
 `fixtures/raw/` is git-ignored, so these scripts need the archives placed there first (layout in
