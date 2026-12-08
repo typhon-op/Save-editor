@@ -286,7 +286,9 @@ the `0x50` header and the chunk index:
   discriminate (52 aligned `u32` occurrences).
 
 So the writer is one of those sixteen call sites and cannot yet be named. What the `0x30` block
-is has therefore **not** been established; the export path keeps copying it byte-for-byte.
+is has therefore **not** been established; the export path keeps copying it byte-for-byte. The
+thirteen callers were then disassembled one at a time (next subsection); none of them lays out
+the `0x50` header.
 
 Two further measured negatives narrow it down without settling it:
 
@@ -295,6 +297,78 @@ Two further measured negatives narrow it down without settling it:
 - all sixteen differ from each other, including ML and SYSTEM written in the same session, so the
   block is per-save rather than a console, device or user identifier — it is either derived from
   the save's content or a fresh nonce per write.
+
+### The thirteen write-helper callers, disassembled and ranked (2026-12-08)
+
+All sixteen call sites of `sub_832D1AB0`, in thirteen guest functions, were disassembled with
+capstone (`audit/header_writers.py` dumps every body; `audit/const_scan.py` scans the whole
+`.text` for header constants). Sizes and instruction counts are the symbol's own `st_size`.
+
+What all sixteen sites do, verified instruction by instruction:
+
+- each stages the length as **`[ctx+0x10] + 0x50`** before `bl 0x5205818` — the canonical form is
+  `ldr x9,[x19,#0x10]; add x8,x9,#0x50; stp x8,xzr,[x19,#0x30]` plus `mov x0,x19; mov x1,x20`;
+- after the call the same function reads its **result back at `buf[[ctx+0x10]+0x50]`**
+  (`add w8,w8,#0x50; ldr w8,[x20,w8,uxtw]; rev w8,w8`), branching on the sign bit;
+- so `0x50` there is a fixed slot in the guest serialiser frame — the helper's return word — not
+  the header size being written.
+
+What the helper itself does (`sub_832D1AB0`, 572 B): `sub w9,w8,#0x80` reserves `0x80` bytes at
+`[ctx+0x10]`, `rev w8` + `str w8,[x20,w9]` writes a big-endian length at `buf[cursor-0x80]`, the word
+`0x03010000` is stored at the old cursor (`str w13,[x20,w8,uxtw]`), and the payload goes out
+through `__imp__NtWriteFile` at `0x52058ec`. Its zero-payload branch
+(`0x5205940`–`0x5205958`) advances by `0x50` instead of `0x80`.
+
+| Guest function | Size | Insns | Sites | `rev*` | `add #0x50` | Direct callers |
+| --- | --- | --- | --- | --- | --- | --- |
+| `sub_824100E8` | 4,936 B | 1,234 | 1 | 95 | 2 | `sub_824109B8` |
+| `sub_8240FCD8` | 2,668 B | 667 | 2 | 55 | 3 | `sub_8240A878`, `sub_8240B060`, `sub_8240F968`, `sub_824109B8` |
+| `sub_8240F968` | 1,884 B | 471 | 1 | 19 | 4 | `sub_824109B8` |
+| `sub_83AE4588` | 1,544 B | 386 | 2 | 38 | **0** | 26 sites (`sub_83AE48A0`, `sub_83AE5208`, …) |
+| `sub_831DBC10` | 1,252 B | 313 | 2 | 12 | 4 | `sub_831DBE50`, `sub_831DBE58`, `sub_831E8A30` |
+| `sub_824FB6B0` | 1,092 B | 273 | 1 | 16 | 6 | `sub_824FBA90` (4 sites) |
+| `sub_83079D78` | 540 B | 135 | 1 | 2 | 2 | `sub_8307C388` (3 sites) |
+| `sub_831F95C8` | 536 B | 134 | 1 | 10 | 2 | **none** — indirect only |
+| `sub_8352D450` | 536 B | 134 | 1 | 7 | 3 | `sub_8352D7A8` |
+| `sub_832B5C10` | 376 B | 94 | 1 | 5 | 2 | **none** — indirect only |
+| `sub_83AE47A8` | 368 B | 92 | 1 | 13 | 2 | `sub_83AE4EA0`, `sub_83AE6BA0` |
+| `sub_832B5B98` | 268 B | 67 | 1 | 5 | 2 | **none** — indirect only |
+| `sub_82EDCC98` | 240 B | 60 | 1 | 7 | 1 | `sub_82E83B48`, `sub_82E854F8` |
+
+Ranking for "lays out the `0x50` header", from the measurements only — **not** a name:
+
+1. **`sub_824FB6B0`** — the only one reached from the file-creating function,
+   `sub_824FBA90`, which is also the only open-caller that stages a save type and a
+   `0x50`/`0x58` block (below); called from it four times.
+2. **`sub_8240F968`, `sub_8240FCD8`, `sub_824100E8`** — a cluster: `sub_824109B8` calls all three
+   (`+0xa4`, `+0xcc`, `+0x178`), so one function assembles those three record types.
+3. **`sub_831DBC10`, `sub_831F95C8`, `sub_832B5B98`, `sub_832B5C10`** — serialiser-shaped, but
+   `sub_831F95C8`/`sub_832B5B98`/`sub_832B5C10` have no direct `bl` callers at all: they are
+   entered through the guest dispatch tables (`ldr w8,[ctx+0xe8]` … `blr x8`).
+4. **`sub_82EDCC98`, `sub_83079D78`, `sub_8352D450`, `sub_83AE47A8`** — small single-record
+   writers with one or three callers each.
+5. **`sub_83AE4588`** last: it never forms the `+0x50` frame (zero `add #0x50`) and has 26
+   callers, i.e. it is the generic one, not a save-file header writer.
+
+Three measured negatives keep this from becoming a name:
+
+- the header field `0x0C` is big-endian `10000` in all six payloads, but `MOVZ 0x2710` occurs at
+  113 sites in `.text` and **not one** is inside any of the thirteen callers, nor inside the five
+  open-callers, nor inside `sub_832D1A28`/`sub_832D1A68`/`sub_832D19A8`;
+- no function among the thirteen stores to a fixed record offset of `+4`, `+8` or `+0x0C` — the
+  `0x04` (`0x50`) and `0x08` (declared size) header fields are therefore not written as struct
+  fields in any of them (grep over the dumped bodies);
+- the save types `0x0A`/`0x0B` are materialised in none of the thirteen; the only type-like
+  immediate is `mov w9,#0x10` in `sub_824100E8+0x3c`, and nothing there shows it is a save type.
+
+One level up, `sub_824FBA90` (4,640 B, 59 `rev*`, and a caller of `sub_824FB6B0`) is the closest
+thing to a header writer found so far: it stages the type with `mov w9,#0xa; str x9,[ctx+0xf0]`
+(`0x4ad6cec`, repeated at `0x4ad6f40`), reserves the block with
+`mov w8,#0x50; mov w9,#0x58; csel x8,x9,x8,eq; add x8,x10,x8; str x8,[x19]`
+(`0x4ad6db0`–`0x4ad6dd8`), and calls `sub_832D1A28` (content-open) twice and
+`sub_824FB6B0` four times. It still carries no `10000`, so the header is **not** fully traced and
+`sub_824FBA90` is a candidate, not a finding. The `0x30` block stays unresolved and the export
+path keeps copying it byte-for-byte.
 
 ### How the file was obtained (for repeats)
 

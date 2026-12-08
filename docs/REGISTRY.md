@@ -60,6 +60,8 @@ JAVA_HOME=$HOME/jdk17 ANDROID_HOME=$HOME/android-sdk ./gradlew --no-daemon \
 | `hash_join.py` | two-sided hash join, finds a shifted field |
 | `decompress_chunks.py` | walks the 18-chunk zlib tail (each stream preceded by a 12-byte index entry), writes the inflated payload |
 | `callgraph.py` | `owner` / `callers` / `disasm` for the port's `libpes17.so`: maps a direct call site to the enclosing guest function (`sub_832D18F0` = guest `0x832D18F0`) |
+| `header_writers.py` | disassembles every caller of the write helper and scores them: `rev*` count, small-offset stores, header immediates, save-I/O calls (`--dump DIR` writes each body) |
+| `const_scan.py` | scans the whole `.text` for `MOVZ` immediates (`0x50`, `0x2710`, `0x1027`, `0x5000`, …) and attributes each hit to its guest function — raw word decode, because capstone cannot hold the section |
 | `roster_decode.py` | read-only decoder: inflates in memory, locates the 9,408 player records, prints the verified field map, `--check` verification suite, `--attribute-audit` |
 
 `fixtures/raw/` is git-ignored, so these scripts need the archives placed there first (layout in
