@@ -58,7 +58,7 @@ JAVA_HOME=$HOME/jdk17 ANDROID_HOME=$HOME/android-sdk ./gradlew --no-daemon \
 | `pair_probe.py` | context-anchored binding with a plaintext (entropy) filter |
 | `pair_align.py` | block-level alignment for saves that drifted |
 | `hash_join.py` | two-sided hash join, finds a shifted field |
-| `decompress_chunks.py` | walks the 18-chunk zlib tail (12-byte trailers between streams), writes the inflated payload |
+| `decompress_chunks.py` | walks the 18-chunk zlib tail (each stream preceded by a 12-byte index entry), writes the inflated payload |
 | `roster_decode.py` | read-only decoder: inflates in memory, locates the 9,408 player records, prints the verified field map, `--check` verification suite, `--attribute-audit` |
 
 `fixtures/raw/` is git-ignored, so these scripts need the archives placed there first (layout in
@@ -70,6 +70,12 @@ JAVA_HOME=$HOME/jdk17 ANDROID_HOME=$HOME/android-sdk ./gradlew --no-daemon \
 SHA-256 `7b49615a5066d7e8f23eb6bb292e139ff8b6ead99c3c84c21b113563feb3ef04`
 (MediaFire `iffp2f324har9c0` and the Dropbox mirror serve this identical file). Extracted to
 `fixtures/raw/pairs/`.
+
+The PES 2017 port itself, `PES2017-v0.2.4-tfix6-newengine-adrenotools-signed.apk` (50,366,493 B,
+SHA-256 `82e4f49a41e512677f6a2980de675749d59b4f95a99234e996b86348ead1fa0d`, package
+`com.pes2017.recomp` V0.2.4), from `gofile.io/d/09ESQZUs`, unpacked under `fixtures/raw/port/`.
+What it contains, and what it did and did not answer about the save writer, is in
+[AUDIT.md](AUDIT.md#11-inside-the-pes-2017-port-apk-2026-12-08).
 
 Primary `data.bin` of each save set:
 
@@ -125,7 +131,7 @@ Paths and the verified download links are in [ARTIFACTS.md](ARTIFACTS.md).
 
 | Path | Why |
 | --- | --- |
-| `fixtures/raw/` (232 MB) | the supplied save backups are private user data; only their hashes are published here |
+| `fixtures/raw/` (280 MB) | the supplied save backups are private user data and the port APK is third-party; only their hashes are published here |
 | `artifacts/*.apk` (12 MB) | build output, matched by the repo's existing `*.apk` ignore rule; hashes in [ARTIFACTS.md](ARTIFACTS.md) |
 | `app/build/`, `.gradle/`, `local.properties` | ordinary build and machine configuration |
 

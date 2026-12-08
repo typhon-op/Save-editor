@@ -10,8 +10,8 @@ the scripts that produce the measurements are in `audit/`.
 | --- | --- |
 | `pes2017-saves-20261207-115748.zip` (MediaFire) | **downloaded**, SHA-256 `abd8744ac98f154dec3e58ba61537c6c57cfa52fda7dfedee9c9e1e94fec51b9` |
 | `pes2018-saves-20261207-120714.zip` (MediaFire) | **downloaded**, SHA-256 `e4aa74d04aedc67894ae723865db03b42075d9b988e1c94749eedd4eb1ee656b` |
-| PES 2017 native-port APK (`gofile.io/d/09ESQZUs`) | **not downloaded** — not needed to decode `data.bin`; the payloads are the authoritative evidence |
-| PES 2018 native-port APK (`gofile.io/d/PoXDIC9G`) | **not downloaded**, same reason |
+| PES 2017 native-port APK (`gofile.io/d/09ESQZUs`) | **downloaded** 2026-12-08 — `PES2017-v0.2.4-tfix6-newengine-adrenotools-signed.apk`, 50,366,493 B, SHA-256 `82e4f49a41e512677f6a2980de675749d59b4f95a99234e996b86348ead1fa0d`; inspected, see §11 |
+| PES 2018 native-port APK (`gofile.io/d/PoXDIC9G`) | **not downloaded** — the 2017 build answered every question asked of it |
 | `Pes saves.zip` (MediaFire → Dropbox mirror) | **downloaded**, SHA-256 `7b49615a…feb3ef04`; paired saves, analysed in §10 |
 | PES 2017 `default.xex` (Dropbox) | **not downloaded** — console executable, not the save payload |
 | PES 2018 `default.xex` (MediaFire) | **not downloaded**, same reason |
@@ -38,7 +38,7 @@ Measured with `audit/audit_fixtures.py` and `audit/record_stats.py`.
 | Header `0x04` | u32 BE `0x50` (header size) | all six |
 | Header `0x08` | u32 BE declared size, e.g. `0xEC19EC` (2017), `0xF52320` (2018) | all six |
 | Header `0x20` | u32 LE version marker `25` (2017), `80`/`81`/`67` (2018) | all six |
-| `0x30` | 32 opaque bytes, different in every save | not a SHA-256 of any tested slice |
+| `0x30` | 32 opaque bytes, different in every save | not a plain digest of any tested slice (§11) |
 | `0x50` | club table, stride `0x520` | 498 (2017) / 503 (2018) names |
 | club `+0x04` | 46-byte name | `ARSENAL FC` … `THE OLD BOYS` / `WORLD SELECTION` |
 | club `+0x4A` | 6-byte short name (text, NUL, `0xFF` padding) | `ARS`, `LIV`, … |
@@ -209,3 +209,57 @@ engine on the strength of them. The attribute/budget/BAL editors stay `UNSUPPORT
 were captured after playing, so the noise floor (12,015–317,133 differing ranges per pair, plus
 an inserted 632-byte staff record and 520-byte team record) is far above what a ±1 attribute
 change can be separated from.
+
+## 11. Inside the PES 2017 port APK (2026-12-08)
+
+`PES2017-v0.2.4-tfix6-newengine-adrenotools-signed.apk`, 50,366,493 B, SHA-256
+`82e4f49a41e512677f6a2980de675749d59b4f95a99234e996b86348ead1fa0d`, signed, `com.pes2017.recomp`
+versionCode 61, versionName V0.2.4, minSdk 26, targetSdk 35. It was fetched to answer three
+questions about the save writer.
+
+| Part | Size | What it is |
+| --- | --- | --- |
+| `lib/arm64-v8a/libpes17.so` | 139,434,888 B | the game, recompiled Xbox 360 code: ELF64 AArch64, **no** `.debug_*` sections, 725,830 dynamic symbols of which 361,369 are `sub_XXXXXXXX` with no source name |
+| `lib/arm64-v8a/libhook_impl.so` | 38,760 B | loader hooks (`hook_fopen`, `hook_android_dlopen_ext`, …) |
+| `lib/arm64-v8a/libfile_redirect_hook.so` | 4,032 B | 6 symbols, exports a `fopen` hook |
+| `classes.dex` | 1,199,280 B | Kotlin app: launcher, game-file install, save backup/restore |
+| `assets/` | | `shader_cache.bin` only — no game data packs, no roster data |
+
+The host layer (`kernel::MountDevice`, `kernel::ListContent`, `kernel::SaveRoot`, plus imports of
+`NtCreateFile`/`NtWriteFile`/`XamContentCreateEx`) only emulates the console's file and handle
+APIs; it holds no serializer. `data.bin` is written by the recompiled game code, which ships
+without names, without DWARF and without zlib symbols of its own.
+
+### The `0x30` block
+
+- It is the **last 32 bytes of the 80-byte header** — `0x04` declares the header size as `0x50` —
+  so the header ends exactly where the club table begins.
+- All sixteen `data.bin` files on disk (eight saves plus the `.bak` copies) carry a different
+  block.
+- **Not a plain digest.** md5, sha1, sha256, blake2s and blake2b-256 were tried over 35 candidate
+  slices (header alone, header with the block zeroed, `0x50`→first stream, inflated payload,
+  whole file, records+payload in both orders, payload halves) with no match, and it is not two
+  concatenated digests.
+- The `.bak`/live pairs cannot separate a hash from a nonce: BL save 2 and its `.bak` differ in
+  exactly 33 bytes — the 32-byte block plus one payload byte at `0x80AE53` — and a single changed
+  input byte avalanches any hash anyway.
+- **Derivation UNKNOWN**, so it stays copied through on export.
+
+### Roster attribute names
+
+The APK holds no roster attribute labels. `libpes17.so` has zero occurrences of
+attack/defence/stamina/dribble/swerve/keeper as text (its only matches are
+`XAudioGetDuckerAttackTime`), and the Kotlin strings that do match are the port's own controller
+UI: the mentality pads (`"label": "ATTACK"`, `mentality_atk`), extra buttons ("Attack 1/2",
+"Defense 1/2"), the skill wheel ("SPRINT DRIBBLE") and stick settings ("Soft Dribble", "Tight
+Dribble"). PES's attribute names live in the game's data packs, which are not in the APK, so the
+port APK cannot name the columns of the roster record.
+
+### How the file was obtained (for repeats)
+
+Gofile's API refuses folder listing for guest accounts (`{"status":"error-notPremium"}`; the
+legacy `getContent` endpoint answers `error-notFound`). The public page still renders the file
+list in a browser, and its download URL
+(`cold-na-phx-4.gofile.io/download/web/<file id>/<name>`) is only served to a session holding
+that browser's guest `accountToken` cookie — without it the request redirects back to the HTML
+page.

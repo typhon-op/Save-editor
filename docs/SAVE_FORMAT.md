@@ -185,7 +185,7 @@ control is enabled.
 ## Chunked zlib tail: where the roster actually lives
 
 Measured on all eight paired files (2017 and 2018, ML and BAL). After the plaintext record area
-every save carries a run of **independent zlib streams** separated by 12-byte trailers:
+every save carries a run of **independent zlib streams**, each preceded by a 12-byte index entry:
 
 | Save | first stream | streams | inflated payload |
 | --- | --- | --- | --- |
@@ -195,7 +195,22 @@ every save carries a run of **independent zlib streams** separated by 12-byte tr
 Seventeen streams inflate to 262,144 B each and the last to 254,944 B, so the payload is
 **4,711,392 bytes** in every save of both games. Stream boundaries move between saves because
 each chunk compresses to a different size (73 KB – 84 KB), so an offset inside a chunk is only
-stable *after* inflation, and the walk to the next stream has to skip the 12-byte trailer.
+stable *after* inflation, and the walk to the next stream has to step over its 12-byte index
+entry.
+
+### The 12-byte chunk index (measured)
+
+The 12 bytes that sit between two streams describe the stream that **follows** them, not the one
+before. Every field is a big-endian `u32`, and all 18 entries were checked against the streams
+themselves on five of the supplied payloads (2017 and 2018, ML and BAL):
+
+| Record | Field 1 | Field 2 | Field 3 |
+| --- | --- | --- | --- |
+| 12 B immediately before stream *k* | inflated size of stream *k* (262,144, or 254,944 for the last) | compressed size of stream *k* — exactly the byte count the inflater consumes | running offset: `16 + Σ(compressed size + 12)` over streams 0…*k*; **0** in the entry before the last stream |
+| 12 B immediately before that (i.e. 24 B before stream 0) | `0` | payload size, **4,711,392** | sum of the 18 compressed sizes (845,477 for 2017 save 1 ML) |
+
+Read a save without trusting the index by inflating each stream and stepping by the bytes
+actually consumed; the index is confirmation, not a required input.
 
 `audit/decompress_chunks.py` writes the concatenated payload;
 `audit/roster_decode.py` decodes it directly from a save, in memory, and verifies the result:
