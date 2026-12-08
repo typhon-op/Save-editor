@@ -370,6 +370,75 @@ thing to a header writer found so far: it stages the type with `mov w9,#0xa; str
 `sub_824FBA90` is a candidate, not a finding. The `0x30` block stays unresolved and the export
 path keeps copying it byte-for-byte.
 
+### Tracing the `0x0C` = 10000 field upward from `sub_824FBA90` (2026-12-08)
+
+The upward trace and the constant search below were run with `audit/callgraph.py` and raw
+instruction decoding; every claim is a direct reading of `libpes17.so`, not an inference from
+the save format.
+
+**The upward call chain stops after one level.** `callgraph.py callers` reports exactly four
+direct `bl` callers of `sub_824FBA90`: `sub_824FC208` (`+0x60`), `sub_824FC250` (`+0x68`),
+`sub_824FC550` (`+0x140`) and `sub_824FC6A0` (`+0x134`). A second `callers` run returns **zero**
+direct call sites for those four, and their bodies show why: they are ordinary functions whose
+prologues save `x29/x30`, but nothing `bl`s them. They are reached through the guest dispatch
+path (function pointers / continuation addresses staged in the context, e.g. `stp x9,x8,[x0,#0xf8]`
+where `x8` is the in-function continuation address). The static trace upward cannot go past them.
+
+**None of the traced bodies writes a header field.** The body dumps of `sub_824FBA90`, the four
+wrappers and `sub_824FB6B0` contain no store to `+4`, `+8`, `+0x0C` or `+0x30` against the save
+buffer; the only small-offset stores are into the guest register file `[x19+…]`. The save-buffer
+writes all use `[x20, wN]` with `wN = [ctx+0x10] + 0x50|0x90|0x134|0x138|0x140|0x14c`.
+
+**No code in `.text` builds 10000 outside the 113 `MOVZ` sites.** To rule out other encodings:
+
+| Encoding that could produce `0x2710` | Sites in `.text` | Result |
+| --- | --- | --- |
+| `MOVZ` imm16 = `0x2710` (any `hw`) | 113 | none in the save chain (listed below) |
+| `LDR` literal reading a word = `0x2710` | **0** | — |
+| `ORR`/`AND`/`EOR`/`ANDS` bitmask immediate = `0x2710` | **0** | the value is not a valid AArch64 bitmask |
+| `ADD`/`SUB` immediate | **0** | `0x2710` is not `imm12` or `imm12<<12` |
+| `MOVN` | **0** | cannot yield `0x2710` (16-bit shift) |
+
+The 113 sites are spread over 83 functions; **not one is** `sub_824FBA90`,
+`sub_824FB6B0`, any of the four wrappers, `sub_832D1A28`, `sub_832D1A68`, `sub_832D18F0`,
+`sub_832D1AB0`, `sub_832D1BD8` or `sub_832D1DD0`, and none is a native content function either
+(`__imp__XamContentCreateEx`, `kernel::WriteFileAtomically`, `__imp__NtWriteFile`,
+`kernel::ListContent`). The two `0x2710` sites closest to the save code do not store a header:
+
+- `sub_832CF830` `+0x204` — `mov w8,#0x2710; b …` inside a run of `mov w8,#0x…` size returns
+  (`0x2a30`, `0x3520`, `0x3840`, …), i.e. a case value in a size selector;
+- `sub_832D0270` `+0x83c` — `mov w9,#0x2710; cmp w8,w9; b.eq …`, followed by
+  `mov w9,#0x28a0; cmp w8,w9`, i.e. a comparison of the caller's value against a table of
+  selectors, not a store.
+
+**The files show that `0x0C` is a fixed descriptor field, not a per-save result.** Measured on all
+eight `data.bin` payloads: `0x0C` = `00 00 27 10` in every one. Comparing the paired saves of the
+same slot (`s1` vs `s2`, PES 2017 and 2018, ML/BL/SYSTEM — six pairs) shows **only bytes
+`0x30..0x4F` differ**; `0x00..0x2F` are identical, including the `0x08` size word. So the save
+routine rewrites the 32-byte block and leaves the rest of the header as it already was. The header
+is also consistent with a single big-endian struct: `0x00` is one byte (`0x0A`/`0x0B`/`0x10`) and
+`0x20` is one byte (25 / 80 / 81 / 67), each followed by three zero bytes, so no mixed endianness
+is involved.
+
+**There is no `0x50`-byte header template in the library.** A whole-file regex search for
+`[0a|0b|10] 00 00 00 | 00 00 00 50 | ?? ?? ?? ?? | 00 00 27 10` (wildcard size field) returns
+**0 hits**, and the type-agnostic form also returns 0. So the header is neither built as an
+immediate nor stored as a static blob in `libpes17.so`.
+
+**Result: the source of `10000` is not in this library, and no function can be named.** The value
+is not materialised, stored or compared by any function in the traced chain, and it is not a
+static template in the library. The remaining candidates are guest data that the library does not
+contain — the game's own data image (loaded from `default.xex`, which was never obtained for this
+workspace) or a header copied from an existing save. Neither can be checked from the material
+here, so this stays **NOT TESTED**, and `sub_824FBA90` remains a candidate for the `0x50` block,
+not the confirmed header writer.
+
+For completeness, the write path itself is confirmed: `sub_832D1AB0` calls the native thunk
+`__imp__NtWriteFile` at `0x52058ec`, and the port's content container is native
+(`__imp__XamContentCreateEx` reads the `0x134`-byte `.xcontent` struct with the string at
+`0x2b71792`; `kernel::WriteFileAtomically` is the atomic file writer). Those functions hold no
+`MOVZ 0x2710` site either.
+
 ### How the file was obtained (for repeats)
 
 Gofile's API refuses folder listing for guest accounts (`{"status":"error-notPremium"}`; the

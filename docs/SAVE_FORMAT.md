@@ -41,6 +41,11 @@ and **not** an STFS container.
 Version markers actually observed: PES 2017 ML/BL = 25, SYSTEM = 25. PES 2018 ML = 80,
 BL = 81, SYSTEM = 67.
 
+The `0x00` and `0x20` fields are one byte each, followed by three zero bytes in all eight
+payloads, so the header is also consistent with one big-endian struct: u8 type, u32 BE header
+size `0x50`, u32 BE size, u32 BE `10000`, u8 version at `0x20`. The byte values are the same
+either way; this only matters for how the fields were produced.
+
 ## Team table
 
 ```
