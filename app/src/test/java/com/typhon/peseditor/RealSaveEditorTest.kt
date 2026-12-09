@@ -84,11 +84,11 @@ class RealSaveEditorTest {
         )
 
         // The reported zero-player bug: this table must be found and populated.
-        assertEquals("player table base", 0xD08D0, save.playerTableOffset)
-        assertEquals("PES 2017 player records", 651, save.players.size)
-        assertTrue("named players", save.namedPlayers().size > 500)
+        assertEquals("staff table base", 0xD08D0, save.playerTableOffset)
+        assertEquals("PES 2017 club staff records", 651, save.players.size)
+        assertTrue("named staff", save.namedPlayers().size > 500)
         assertTrue(
-            "real generated-player names",
+            "real generated staff names",
             save.players.any { it.name == "N. GIVELET" }
         )
         // The name field really is the bytes at record+0x14, read back from the payload.
@@ -112,9 +112,9 @@ class RealSaveEditorTest {
         assertEquals(GameProfile.PES2018, save.game)
         assertEquals("PES 2018 must decode 503 team records", 503, save.teams.size)
         assertEquals("ARSENAL FC", save.teams.first().name)
-        assertEquals("player table base", 0xC0890, save.playerTableOffset)
-        assertEquals("PES 2018 player records", 601, save.players.size)
-        assertTrue("named players", save.players.count { it.name.isNotBlank() } > 450)
+        assertEquals("staff table base", 0xC0890, save.playerTableOffset)
+        assertEquals("PES 2018 club staff records", 601, save.players.size)
+        assertTrue("named staff", save.players.count { it.name.isNotBlank() } > 450)
         assertTrue(save.players.any { it.name == "C. LAJARTE" })
     }
 

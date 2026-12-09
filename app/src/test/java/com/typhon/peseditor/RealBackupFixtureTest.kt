@@ -56,12 +56,12 @@ class RealBackupFixtureTest {
         assertEquals(NativeSaveType.MASTER_LEAGUE, primary.saveType)
         assertEquals("PES 2017", primary.game?.displayName)
         assertEquals(498, primary.save.teams.size)
-        assertTrue("player records: ${primary.save.players.size}", primary.save.players.size >= 500)
+        assertTrue("staff records: ${primary.save.players.size}", primary.save.players.size >= 500)
         assertEquals("ARSENAL FC", primary.save.teams[0].name)
         assertEquals("ARS", primary.save.teams[0].shortName)
         assertEquals("LIVERPOOL FC", primary.save.teams[8].name)
         assertTrue(
-            "missing player names",
+            "missing staff names",
             primary.save.players.any { it.name == "M. BOLDWIN" }
         )
         println(
@@ -82,7 +82,7 @@ class RealBackupFixtureTest {
         assertEquals(NativeSaveType.MASTER_LEAGUE, primary.saveType)
         assertEquals("PES 2018", primary.game?.displayName)
         assertEquals(503, primary.save.teams.size)
-        assertTrue("player records: ${primary.save.players.size}", primary.save.players.size >= 480)
+        assertTrue("staff records: ${primary.save.players.size}", primary.save.players.size >= 480)
         assertEquals("ARSENAL FC", primary.save.teams[0].name)
         println(
             "PES2018 fixture: ${primary.save.teams.size} teams, ${primary.save.players.size} players, " +

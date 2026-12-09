@@ -50,7 +50,7 @@ private enum class MlTab(val label: String) {
     CLUB("Club information"),
     FINANCE("Finances"),
     TEAMS("Team database"),
-    PLAYERS("Player database")
+    PLAYERS("Club staff database")
 }
 
 /**
@@ -421,13 +421,13 @@ private fun TeamLine(state: EditorState, team: NativeTeam, accent: Color) {
 private fun PlayersTab(state: EditorState, slot: CareerSlot?, accent: Color) {
     if (slot == null) {
         GlassPanel(Modifier.fillMaxSize(), accent = accent) {
-            SectionHeader("Master League players", "No package loaded", accent) {
+            SectionHeader("Master League club staff", "No package loaded", accent) {
                 StatusChip(FieldStatus.NOT_LOADED, accent)
             }
             Spacer(Modifier.height(8.dp))
             EmptyWorkspaceNote(
-                "Player database not loaded",
-                "Import a Master League package. Its player table is decoded here and nowhere else: " +
+                "Club staff database not loaded",
+                "Import a Master League package. Its club staff table is decoded here and nowhere else: " +
                     "Become a Legend has its own separate player workspace.",
                 accent
             )

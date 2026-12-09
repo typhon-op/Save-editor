@@ -88,7 +88,7 @@ fun HomeScreen(
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "Xbox 360 Europe · Master League · Become a Legend · Player database",
+                    "Xbox 360 Europe · Master League · Become a Legend · Club staff tables",
                     style = MaterialTheme.typography.bodyMedium,
                     color = Cyber.TextMuted
                 )
@@ -210,7 +210,7 @@ private fun GameCard(profile: GameProfile, accent: Color, count: Int, modifier: 
         }
         Spacer(Modifier.height(10.dp))
         Text(
-            "21000 player records · 188-byte stride · bit-packed attributes",
+            "Club staff records · 632-byte stride · name field at +0x14",
             style = MaterialTheme.typography.bodySmall,
             color = Cyber.TextFaint
         )
